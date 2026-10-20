@@ -26,4 +26,4 @@ LiBoard ohne Compose nimmt nur `kern/src`.
 
 ## Werte
 
-Vorläufig gelten die LiLaunch-Farben vom 20.10.2026. Michelle misst die Zielwerte je Stufe an iOS 18 (Tabelle auf Karte 54abdfce), sie werden 1:1 in `LiMaterial.kt` eingetragen.
+Seit 20.10.2026 abends aus Apples Sketch-Vorlage „iOS 18 – Design Templates“ (Richard, geprüft von Michelle, `~/Team/Michelle/werkzeuge/lilaunch/ios18-materialien.md`). Je Erscheinungsbild ein `Rezept`: Sättigung plus Schichten von unten nach oben, hell die untere im Mischmodus „Plus Lighter“ (`BlendMode.PLUS`). Eigene Stufen: `DOCK` (Vorlage: Dock iPhone mit eigenen Werten), `ORDNER` (nicht in der Vorlage belegt, LiLaunch-Werte). Die Ersatzflächen sind ebenfalls nicht belegt und deckend wie iOS bei „Transparenz reduzieren“.

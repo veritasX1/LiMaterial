@@ -19,45 +19,116 @@ package li.material
 
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.BlendMode
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.os.Build
 import android.util.TypedValue
+import kotlin.math.roundToInt
 
 /**
  * Materialstufen wie iOS 18 (ultraThin … chrome). Ein Element nennt nur seine Stufe, alle Werte
  * stehen hier (Karte 54abdfce). Wie gezeichnet wird, entscheidet die App: vorab unscharfes Bild
  * (LiLaunch), [LiMaterialEffekt.renderEffect] oder [LiMaterialEffekt.fensterUnschaerfe] (LiBoard).
  *
- * Werte vorläufig = heutige LiLaunch-Farben, damit der Umbau im Bildvergleich nichts verändert.
- * Michelles Messung an iOS 18 ersetzt sie 1:1 (Tabelle auf der Karte).
+ * Werte aus Apples Vorlage „iOS 18 – Design Templates“ (Sketch, gemeinsame Stile „Vibrant
+ * Backgrounds“), ausgelesen von Richard, geprüft von Michelle (20.10.2026, ios18-materialien.md).
+ * Hell liegen zwei Schichten über dem Hintergrund, die untere im Mischmodus „Plus Lighter“, dazu
+ * mehr Sättigung. Dunkel ist es eine Schicht #404040. Nicht in der Vorlage belegt sind [ORDNER]
+ * und die Ersatzflächen, dort gelten die LiLaunch-Werte.
  */
 enum class LiMaterial(
-    /** Unschärferadius in dp (Sigma). */
+    /** Unschärferadius in dp (Vorlage: Radius in pt; ob das dem Sigma entspricht, ist nicht belegt). */
     val radiusDp: Float,
-    /** Sättigung des Hintergrunds unter der Fläche, 1 = unverändert. */
-    val saettigung: Float,
-    /** Tönung über dem unscharfen Hintergrund, hell / dunkel (ARGB). */
-    val toenungHell: Int,
-    val toenungDunkel: Int,
-    /** Deckende oder durchscheinende Fläche, wenn keine Unschärfe möglich ist, hell / dunkel. */
+    val hell: Rezept,
+    val dunkel: Rezept,
+    /** Deckende Fläche, wenn keine Unschärfe möglich ist („Transparenz reduzieren“), hell / dunkel. */
     val ersatzHell: Int,
     val ersatzDunkel: Int,
 ) {
-    /** Suchkapsel, geschlossene Ordnerplatte. Ersatz deckend wie iOS bei „Transparenz reduzieren“. */
-    ULTRA_THIN(18f, 1f, 0x4DFFFFFF, 0x59000000, 0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt()),
+    /** Seitenpunkte mit Platte. Vorlage hell Radius 30, hier wie alle 50 (eine Fassung). */
+    ULTRA_THIN(
+        50f,
+        Rezept(1f, Schicht(0x12FFFFFF, plus = true), Schicht(0x08FFFFFF)),
+        Rezept(1f, Schicht(0x33404040)),
+        0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt(),
+    ),
 
-    /** Dock, Kacheln in „Heute“ und App-Mediathek. */
-    THIN(18f, 1f, 0x59FFFFFF, 0x803A3A3C.toInt(), 0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt()),
+    /** Suchfeld, Mitteilungen, „Heute“-Kacheln. */
+    THIN(
+        50f,
+        Rezept(1.455f, Schicht(0x0DFFFFFF, plus = true), Schicht(0x66FFFFFF)),
+        Rezept(1f, Schicht(0x42404040)),
+        0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt(),
+    ),
 
-    /** Kontextmenüs, offene Ordnerplatte, gezogenes Symbol. */
-    REGULAR(18f, 1f, 0xB3F0F0F0.toInt(), 0xB32C2C2E.toInt(), 0xFFF0F0F0.toInt(), 0xFF2C2C2E.toInt()),
+    /** Kontextmenüs, Aktionsblatt, Alert (hell). */
+    REGULAR(
+        50f,
+        Rezept(1.208f, Schicht(0x40FFFFFF, plus = true), Schicht(0x99FFFFFF.toInt())),
+        Rezept(1f, Schicht(0x69404040)),
+        0xFFF0F0F0.toInt(), 0xFF2C2C2E.toInt(),
+    ),
 
-    /** Blätter (Anpassen, Widget-Galerie). */
-    THICK(18f, 1f, 0xD9F2F2F7.toInt(), 0xD91C1C1E.toInt(), 0xFFF2F2F7.toInt(), 0xFF1C1C1E.toInt()),
+    /** Blätter (Anpassen, Widget-Galerie), Alert (dunkel). */
+    THICK(
+        50f,
+        Rezept(1.001f, Schicht(0x57FFFFFF, plus = true), Schicht(0xD6FFFFFF.toInt())),
+        Rezept(1f, Schicht(0x99404040.toInt())),
+        0xFFF2F2F7.toInt(), 0xFF1C1C1E.toInt(),
+    ),
 
-    /** Leisten in Vollbildseiten, Tastatur. */
-    CHROME(18f, 1f, 0xE6F9F9F9.toInt(), 0xE6121212.toInt(), 0xFFF9F9F9.toInt(), 0xFF121212.toInt());
+    /** Navigationsleiste in Vollbildseiten. Eigener Radius 17, nicht über die vorab unscharfe Fassung. */
+    CHROME(
+        17f,
+        Rezept(1.099f, Schicht(0xBFFFFFFF.toInt())),
+        Rezept(1f, Schicht(0x80000000.toInt())),
+        0xFFF9F9F9.toInt(), 0xFF121212.toInt(),
+    ),
 
-    /** Tönung für das aktuelle Erscheinungsbild, ohne Zuteilung (zum Zeichnen in onDraw). */
-    fun toenung(context: Context): Int = if (istDunkel(context)) toenungDunkel else toenungHell
+    /** Dock iPhone: in der Vorlage ultraThin genannt, aber mit eigenen Werten. */
+    DOCK(
+        50f,
+        Rezept(1f, Schicht(0x1CFFFFFF, plus = true), Schicht(0x1AFFFFFF)),
+        Rezept(1f, Schicht(0x26FFFFFF, plus = true), Schicht(0x8C000000.toInt())),
+        0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt(),
+    ),
+
+    /** Geschlossene Ordnerplatte: nicht in der Vorlage, LiLaunch-Werte (Michelle 0.2.69/0.2.92). */
+    ORDNER(
+        50f,
+        Rezept(1f, Schicht(0x4DFFFFFF)),
+        Rezept(1f, Schicht(0x59000000)),
+        0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt(),
+    );
+
+    /** Eine Farbschicht über dem unscharfen Hintergrund; [plus] = Mischmodus „Plus Lighter“. */
+    class Schicht(val farbe: Int, val plus: Boolean = false)
+
+    /** Werte eines Erscheinungsbilds: Sättigung des Hintergrunds, Schichten von unten nach oben. */
+    class Rezept(val saettigung: Float, vararg schichten: Schicht) {
+        val schichten: List<Schicht> = schichten.toList()
+
+        /**
+         * Zeichnet die Schichten in [path] über den schon gezeichneten Hintergrund, mit der
+         * Deckkraft [alpha] (0–1). [paint] wird dafür verändert, ohne Zuteilung (für onDraw).
+         */
+        fun zeichnen(canvas: Canvas, path: Path, paint: Paint, alpha: Float = 1f) {
+            for (schicht in schichten) {
+                paint.color = schicht.farbe
+                paint.alpha = (((schicht.farbe ushr 24) * alpha).roundToInt()).coerceIn(0, 255)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    paint.blendMode = if (schicht.plus) BlendMode.PLUS else null
+                }
+                canvas.drawPath(path, paint)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) paint.blendMode = null
+        }
+    }
+
+    /** Rezept für das aktuelle Erscheinungsbild, ohne Zuteilung (zum Zeichnen in onDraw). */
+    fun rezept(context: Context): Rezept = if (istDunkel(context)) dunkel else hell
 
     /** Ersatzfläche für das aktuelle Erscheinungsbild, ohne Zuteilung. */
     fun ersatz(context: Context): Int = if (istDunkel(context)) ersatzDunkel else ersatzHell
@@ -65,31 +136,29 @@ enum class LiMaterial(
     /** Werte für das aktuelle Erscheinungsbild und den Zustand der Systemunschärfe. */
     fun aufloesen(context: Context, dunkel: Boolean = istDunkel(context)): Aussehen {
         val unschaerfe = LiMaterialRegel.unschaerfeMoeglich(context)
+        val rezept = if (dunkel) this.dunkel else hell
         return Aussehen(
             stufe = this,
             unschaerfe = unschaerfe,
             radiusPx = dp(context, radiusDp),
-            saettigung = saettigung,
-            toenung = if (dunkel) toenungDunkel else toenungHell,
+            saettigung = rezept.saettigung,
+            rezept = rezept,
             ersatz = if (dunkel) ersatzDunkel else ersatzHell,
         )
     }
 
     /**
      * Ergebnis von [aufloesen]. Mit [unschaerfe] zeichnet die Fläche den unscharfen Hintergrund
-     * plus [toenung], sonst nur [ersatz].
+     * (mit [saettigung]) plus die Schichten aus [rezept], sonst nur [ersatz].
      */
     data class Aussehen(
         val stufe: LiMaterial,
         val unschaerfe: Boolean,
         val radiusPx: Float,
         val saettigung: Float,
-        val toenung: Int,
+        val rezept: Rezept,
         val ersatz: Int,
-    ) {
-        /** Die Farbe, die über (bzw. statt) dem Hintergrund liegt. */
-        val flaeche: Int get() = if (unschaerfe) toenung else ersatz
-    }
+    )
 
     /**
      * Unschärfe des ganzen Bildschirms hinter offenem Ordner, Menü, Seitenübersicht – bei iOS kein

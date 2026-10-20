@@ -31,7 +31,7 @@ object LiMaterialEffekt {
 
     /**
      * Echte Unschärfe für eine View, hinter der sich etwas bewegt (offener Ordner über Symbolen):
-     * Unschärfe, dann Sättigung. Tönung zeichnet die Fläche selbst ([LiMaterial.Aussehen.toenung]).
+     * Unschärfe, dann Sättigung. Die Schichten zeichnet die Fläche selbst ([LiMaterial.Rezept.zeichnen]).
      * Null, wenn keine Unschärfe möglich ist – dann [LiMaterial.Aussehen.ersatz] zeichnen.
      */
     @JvmStatic

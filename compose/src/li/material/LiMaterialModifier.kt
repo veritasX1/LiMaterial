@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -35,7 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 
 /**
  * Fläche aus [stufe]: [hintergrund] zeichnet den unscharfen Ausschnitt (App-eigen, z. B. LiLaunchs
- * vorab unscharfes Bild), darüber die Tönung. Ohne Unschärfe oder ohne [hintergrund] nur die
+ * vorab unscharfes Bild), darüber die Schichten des Rezepts. Ohne Unschärfe oder ohne [hintergrund] nur die
  * Ersatzfläche. Folgt dem Systemschalter für Unschärfe, ohne dass der Aufrufer etwas tun muss.
  */
 @Composable
@@ -53,9 +54,16 @@ fun Modifier.liMaterial(
     }
     val aussehen = remember(stufe, dunkel, moeglich) { stufe.aufloesen(context, dunkel) }
     val mitHintergrund = aussehen.unschaerfe && hintergrund != null
-    val farbe = Color(if (mitHintergrund) aussehen.toenung else aussehen.ersatz)
+    val ersatz = Color(aussehen.ersatz)
+    val schichten = remember(aussehen) {
+        aussehen.rezept.schichten.map { Color(it.farbe) to if (it.plus) BlendMode.Plus else BlendMode.SrcOver }
+    }
     return clip(shape).drawBehind {
-        if (mitHintergrund) hintergrund?.invoke(this)
-        drawRect(farbe)
+        if (mitHintergrund) {
+            hintergrund?.invoke(this)
+            schichten.forEach { (farbe, modus) -> drawRect(farbe, blendMode = modus) }
+        } else {
+            drawRect(ersatz)
+        }
     }
 }
