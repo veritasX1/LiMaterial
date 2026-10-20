@@ -41,8 +41,8 @@ enum class LiMaterial(
     val ersatzHell: Int,
     val ersatzDunkel: Int,
 ) {
-    /** Suchkapsel, geschlossene Ordnerplatte. */
-    ULTRA_THIN(18f, 1f, 0x4DFFFFFF, 0x59000000, 0x8CEDEDF0.toInt(), 0x8C3C3C3E.toInt()),
+    /** Suchkapsel, geschlossene Ordnerplatte. Ersatz deckend wie iOS bei „Transparenz reduzieren“. */
+    ULTRA_THIN(18f, 1f, 0x4DFFFFFF, 0x59000000, 0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt()),
 
     /** Dock, Kacheln in „Heute“ und App-Mediathek. */
     THIN(18f, 1f, 0x59FFFFFF, 0x803A3A3C.toInt(), 0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt()),
