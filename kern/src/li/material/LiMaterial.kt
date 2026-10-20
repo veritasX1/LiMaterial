@@ -51,7 +51,7 @@ enum class LiMaterial(
     ULTRA_THIN(
         50f,
         Rezept(1f, Schicht(0x12FFFFFF, plus = true), Schicht(0x08FFFFFF)),
-        Rezept(1f, Schicht(0x33404040)),
+        Rezept(1f, Schicht(0x33404040), helligkeit = DUNKEL_HELLIGKEIT),
         0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt(),
     ),
 
@@ -59,7 +59,7 @@ enum class LiMaterial(
     THIN(
         50f,
         Rezept(1.455f, Schicht(0x0DFFFFFF, plus = true), Schicht(0x66FFFFFF)),
-        Rezept(1f, Schicht(0x42404040)),
+        Rezept(1f, Schicht(0x42404040), helligkeit = DUNKEL_HELLIGKEIT),
         0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt(),
     ),
 
@@ -67,7 +67,7 @@ enum class LiMaterial(
     REGULAR(
         50f,
         Rezept(1.208f, Schicht(0x40FFFFFF, plus = true), Schicht(0x99FFFFFF.toInt())),
-        Rezept(1f, Schicht(0x69404040)),
+        Rezept(1f, Schicht(0x69404040), helligkeit = DUNKEL_HELLIGKEIT),
         0xFFF0F0F0.toInt(), 0xFF2C2C2E.toInt(),
     ),
 
@@ -75,7 +75,7 @@ enum class LiMaterial(
     THICK(
         50f,
         Rezept(1.001f, Schicht(0x57FFFFFF, plus = true), Schicht(0xD6FFFFFF.toInt())),
-        Rezept(1f, Schicht(0x99404040.toInt())),
+        Rezept(1f, Schicht(0x99404040.toInt()), helligkeit = DUNKEL_HELLIGKEIT),
         0xFFF2F2F7.toInt(), 0xFF1C1C1E.toInt(),
     ),
 
@@ -103,11 +103,30 @@ enum class LiMaterial(
         0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt(),
     );
 
+    companion object {
+        /**
+         * Dunkle Stufen drücken helle Hintergründe herunter: iOS-Materialien haben dafür eine
+         * Helligkeitskurve, die Sketch nicht abbildet. Erstwert aus der Lesbarkeit: Weiß ≥ 4,5:1
+         * auch auf weißem Bild (255 · 0,59 · f + 64 · 0,41 ≤ 118). Michelle 0.2.98, kein iOS-Beleg.
+         */
+        const val DUNKEL_HELLIGKEIT = 0.6f
+
+        fun istDunkel(context: Context): Boolean =
+            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+                Configuration.UI_MODE_NIGHT_YES
+
+        internal fun dp(context: Context, value: Float): Float =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics)
+    }
+
     /** Eine Farbschicht über dem unscharfen Hintergrund; [plus] = Mischmodus „Plus Lighter“. */
     class Schicht(val farbe: Int, val plus: Boolean = false)
 
-    /** Werte eines Erscheinungsbilds: Sättigung des Hintergrunds, Schichten von unten nach oben. */
-    class Rezept(val saettigung: Float, vararg schichten: Schicht) {
+    /**
+     * Werte eines Erscheinungsbilds: Sättigung des Hintergrunds, Schichten von unten nach oben,
+     * [helligkeit] = Faktor auf den unscharfen Hintergrund vor den Schichten (1 = unverändert).
+     */
+    class Rezept(val saettigung: Float, vararg schichten: Schicht, val helligkeit: Float = 1f) {
         val schichten: List<Schicht> = schichten.toList()
 
         /**
@@ -203,12 +222,4 @@ enum class LiMaterial(
             }
     }
 
-    companion object {
-        fun istDunkel(context: Context): Boolean =
-            context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-                Configuration.UI_MODE_NIGHT_YES
-
-        internal fun dp(context: Context, value: Float): Float =
-            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, value, context.resources.displayMetrics)
-    }
 }
