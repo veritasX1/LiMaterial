@@ -38,15 +38,17 @@ import androidx.compose.ui.platform.LocalContext
  * Fläche aus [stufe]: [hintergrund] zeichnet den unscharfen Ausschnitt (App-eigen, z. B. LiLaunchs
  * vorab unscharfes Bild), darüber die Schichten des Rezepts. Ohne Unschärfe oder ohne [hintergrund] nur die
  * Ersatzfläche. Folgt dem Systemschalter für Unschärfe, ohne dass der Aufrufer etwas tun muss.
+ * Macht das System selbst unscharf (Fensterunschärfe), ist [hintergrund] leer (`{}`); die Helligkeit
+ * des Rezepts wird dann als schwarze Schicht nachgebildet. [dunkel] für Apps mit eigenem Schalter.
  */
 @Composable
 fun Modifier.liMaterial(
     stufe: LiMaterial,
     shape: Shape = RectangleShape,
     hintergrund: (DrawScope.() -> Unit)? = null,
+    dunkel: Boolean = isSystemInDarkTheme(),
 ): Modifier {
     val context = LocalContext.current
-    val dunkel = isSystemInDarkTheme()
     var moeglich by remember { mutableStateOf(LiMaterialRegel.unschaerfeMoeglich(context)) }
     DisposableEffect(context) {
         val abmelden = LiMaterialRegel.beobachten(context) { moeglich = it }
@@ -55,12 +57,14 @@ fun Modifier.liMaterial(
     val aussehen = remember(stufe, dunkel, moeglich) { stufe.aufloesen(context, dunkel) }
     val mitHintergrund = aussehen.unschaerfe && hintergrund != null
     val ersatz = Color(aussehen.ersatz)
+    val abdunkeln = Color.Black.copy(alpha = 1f - aussehen.rezept.helligkeit)
     val schichten = remember(aussehen) {
         aussehen.rezept.schichten.map { Color(it.farbe) to if (it.plus) BlendMode.Plus else BlendMode.SrcOver }
     }
     return clip(shape).drawBehind {
         if (mitHintergrund) {
             hintergrund?.invoke(this)
+            if (abdunkeln.alpha > 0f) drawRect(abdunkeln)
             schichten.forEach { (farbe, modus) -> drawRect(farbe, blendMode = modus) }
         } else {
             drawRect(ersatz)
