@@ -42,7 +42,7 @@ enum class LiMaterial(
     val ersatzDunkel: Int,
 ) {
     /** Suchkapsel, geschlossene Ordnerplatte. */
-    ULTRA_THIN(18f, 1f, 0x4DFFFFFF, 0x59000000, 0x99F2F2F7.toInt(), 0x993A3A3C.toInt()),
+    ULTRA_THIN(18f, 1f, 0x4DFFFFFF, 0x59000000, 0x8CEDEDF0.toInt(), 0x8C3C3C3E.toInt()),
 
     /** Dock, Kacheln in „Heute“ und App-Mediathek. */
     THIN(18f, 1f, 0x59FFFFFF, 0x803A3A3C.toInt(), 0xFFEDEDF0.toInt(), 0xFF3C3C3E.toInt()),
@@ -55,6 +55,12 @@ enum class LiMaterial(
 
     /** Leisten in Vollbildseiten, Tastatur. */
     CHROME(18f, 1f, 0xE6F9F9F9.toInt(), 0xE6121212.toInt(), 0xFFF9F9F9.toInt(), 0xFF121212.toInt());
+
+    /** Tönung für das aktuelle Erscheinungsbild, ohne Zuteilung (zum Zeichnen in onDraw). */
+    fun toenung(context: Context): Int = if (istDunkel(context)) toenungDunkel else toenungHell
+
+    /** Ersatzfläche für das aktuelle Erscheinungsbild, ohne Zuteilung. */
+    fun ersatz(context: Context): Int = if (istDunkel(context)) ersatzDunkel else ersatzHell
 
     /** Werte für das aktuelle Erscheinungsbild und den Zustand der Systemunschärfe. */
     fun aufloesen(context: Context, dunkel: Boolean = istDunkel(context)): Aussehen {
