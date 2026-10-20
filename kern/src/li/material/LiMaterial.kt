@@ -171,6 +171,29 @@ enum class LiMaterial(
         const val ERSATZ_ABDUNKELN_HELL = 0.45f
         const val ERSATZ_ABDUNKELN_DUNKEL = 0.6f
 
+        /**
+         * Hinter den Schnellaktionen am Home-Bildschirm (Kontextmenü am Symbol), Vorlage „Home
+         * Screen Quick Actions / Overlay“: Unschärfe 15 plus zwei Schichten statt Abdunkeln.
+         */
+        const val SCHNELLAKTIONEN_RADIUS_DP = 15f
+
+        @JvmField
+        val SCHNELLAKTIONEN_HELL = Rezept(1f, Schicht(0x0DFFFFFF), Schicht(0x12000000))
+
+        @JvmField
+        val SCHNELLAKTIONEN_DUNKEL = Rezept(1f, Schicht(0x0DFFFFFF), Schicht(0x33000000))
+
+        @JvmStatic
+        fun schnellaktionen(context: Context): Rezept =
+            if (istDunkel(context)) SCHNELLAKTIONEN_DUNKEL else SCHNELLAKTIONEN_HELL
+
+        /**
+         * Vorschau-Menüs in Apps (Vorlage „Contextual Menus / Screen Overlay“): nur Schwarz, ohne
+         * Unschärfe. Das Bearbeiten-Menü im Wackelmodus lässt den Hintergrund ganz unverändert.
+         */
+        const val MENUE_ABDUNKELN_HELL = 0.4f
+        const val MENUE_ABDUNKELN_DUNKEL = 0.6f
+
         /** Deckkraft (0–1) der schwarzen Abdunklung. */
         fun abdunkeln(context: Context, dunkel: Boolean = istDunkel(context)): Float =
             if (LiMaterialRegel.unschaerfeMoeglich(context)) {
