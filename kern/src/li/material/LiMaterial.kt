@@ -28,6 +28,14 @@ import android.util.TypedValue
 import kotlin.math.roundToInt
 
 /**
+ * Dunkle Stufen drücken helle Hintergründe herunter: iOS-Materialien haben dafür eine
+ * Helligkeitskurve, die Sketch nicht abbildet. Erstwert aus der Lesbarkeit: Weiß ≥ 4,5:1 auch auf
+ * weißem Bild (255 · 0,59 · f + 64 · 0,41 ≤ 118). Michelle 0.2.98, kein iOS-Beleg. Auf Dateiebene,
+ * weil die Enum-Einträge den Companion noch nicht lesen dürfen.
+ */
+private const val DUNKEL_HELLIGKEIT = 0.6f
+
+/**
  * Materialstufen wie iOS 18 (ultraThin … chrome). Ein Element nennt nur seine Stufe, alle Werte
  * stehen hier (Karte 54abdfce). Wie gezeichnet wird, entscheidet die App: vorab unscharfes Bild
  * (LiLaunch), [LiMaterialEffekt.renderEffect] oder [LiMaterialEffekt.fensterUnschaerfe] (LiBoard).
@@ -104,13 +112,6 @@ enum class LiMaterial(
     );
 
     companion object {
-        /**
-         * Dunkle Stufen drücken helle Hintergründe herunter: iOS-Materialien haben dafür eine
-         * Helligkeitskurve, die Sketch nicht abbildet. Erstwert aus der Lesbarkeit: Weiß ≥ 4,5:1
-         * auch auf weißem Bild (255 · 0,59 · f + 64 · 0,41 ≤ 118). Michelle 0.2.98, kein iOS-Beleg.
-         */
-        const val DUNKEL_HELLIGKEIT = 0.6f
-
         fun istDunkel(context: Context): Boolean =
             context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
                 Configuration.UI_MODE_NIGHT_YES
