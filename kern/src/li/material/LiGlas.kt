@@ -81,6 +81,13 @@ enum class LiGlas(
      * wählt danach die Fassung (σ = Frost / 2); muss einer von LiWallpaper.GLASS_FROSTS sein.
      */
     val frostDp: Float = 16f,
+    /**
+     * Abdunkelndes Band an der Oberkante (Kit Clear und Small Active=True: Inner Shadow y +40, Radius 30,
+     * Spread −40, LINEAR_BURN) hell / dunkel, 0 = keins. Gezeichnet mit [Pinsel.burn] als eigener
+     * MULTIPLY-Durchgang, getrennt vom aufhellenden Glanz (PLUS).
+     */
+    val burnHell: Int = 0,
+    val burnDunkel: Int = 0,
 ) {
     /**
      * Standard (Dock, Leisten, Menüs). Kit „Liquid Glass – Regular“: Rand und Innenglanz. Als Füllung
@@ -96,14 +103,15 @@ enum class LiGlas(
 
     /**
      * Nur über Fotos und Videos: schwächere Brechung, Fläche ohne Unschärfe (Abdunklung zeichnet der
-     * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, Innenglanz 2× y ±40 r 10 (Richard 21.10.
-     * 12:45; das BURN-Band y +40 r 30 #E6E6E6 fehlt noch).
+     * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, Innenglanz 2× y ±40 r 10, BURN-Band y +40
+     * r 30 #E6E6E6 (Richard 21.10. 12:45; dunkel nicht eigens belegt – Annahme gleiche Farbe).
      */
     CLEAR(
         14f, 8f, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x1A / 255f,
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
         frostDp = 6f,
+        burnHell = 0xFFE6E6E6.toInt(), burnDunkel = 0xFFE6E6E6.toInt(),
     ),
 
     /**
@@ -122,14 +130,15 @@ enum class LiGlas(
      * Kit nicht – **Annahme**: wie [KLEIN], dazu Innenglanz und Rand von „Regular – Small, Active=True“
      * (2× Inner Shadow y ±40 r 10 #282828 / #1A1A1A LINEAR_DODGE; Rand Spread 0,5 #E8E8E8 / #A6A6A6).
      * Füllung bleibt die durchscheinende von KLEIN: Die Active=True-Füllung ist ein fast deckendes
-     * Knopf-Grau, ein iOS-Ordner zeigt das Hintergrundbild. Ohne Seitenkanten, Schatten und das
-     * BURN-Band (#E6E6E6, r 30), bis der Vergleich mit dem iPhone zeigt, dass Tiefe fehlt
-     * (ordner-glas-notiz.md).
+     * Knopf-Grau, ein iOS-Ordner zeigt das Hintergrundbild. Dazu das BURN-Band von Small Active=True
+     * (#E6E6E6, y +40 r 30; dunkel Annahme gleiche Farbe). Ohne Seitenkanten und Schatten, bis der
+     * Vergleich mit dem iPhone zeigt, dass Tiefe fehlt (ordner-glas-notiz.md).
      */
     ORDNER(
         8f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFE8E8E8.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
         frostDp = 6f,
+        burnHell = 0xFFE6E6E6.toInt(), burnDunkel = 0xFFE6E6E6.toInt(),
     ),
 
     /**
@@ -198,6 +207,10 @@ enum class LiGlas(
         private const val GLANZ_VERSATZ_DP = 40f
         private const val GLANZ_WEICH_DP = 10f
 
+        /** BURN-Band laut Kit: Versatz 40, Spread −40 (wie der Glanz), Weichheit 30. */
+        private const val BURN_VERSATZ_DP = 40f
+        private const val BURN_WEICH_DP = 30f
+
         /** Feiner Innenglanz des Kit-Docks: Versatz 1,25, Weichheit 0,25 (Spread 0). */
         private const val GLANZ_FEIN_VERSATZ_DP = 1.25f
         private const val GLANZ_FEIN_WEICH_DP = 0.25f
@@ -240,6 +253,13 @@ enum class LiGlas(
             blendMode = BlendMode.MULTIPLY
         }
         private val seitenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            blendMode = BlendMode.MULTIPLY
+        }
+        // LINEAR_BURN gibt es auf Android nicht; MULTIPLY mit #E6E6E6 dunkelt auf hellem Grund gleich ab
+        // (−10 %), auf dunklem schwächer – wie beim Rand
+        private val burnShader = RuntimeShader(BURN_AGSL)
+        private val burnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = burnShader
             blendMode = BlendMode.MULTIPLY
         }
         private val seitenPfad = Path()
@@ -358,6 +378,28 @@ enum class LiGlas(
             return kantenPaint
         }
 
+        /**
+         * BURN-Band für [flaeche] ([LiGlas.burnHell]/[LiGlas.burnDunkel]), nach der Füllung und vor oder
+         * nach [kante] mit demselben Umriss zeichnen; null, wenn die Stufe keins hat.
+         */
+        fun burn(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean): Paint? {
+            val farbe = if (dunkel) glas.burnDunkel else glas.burnHell
+            if (farbe == 0 || flaeche.isEmpty || alpha <= 0f) return null
+            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
+            burnShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
+            burnShader.setFloatUniform("ecke", ecke)
+            burnShader.setFloatUniform("burnVersatz", LiMaterial.dp(context, BURN_VERSATZ_DP))
+            burnShader.setFloatUniform("burnWeich", LiMaterial.dp(context, BURN_WEICH_DP))
+            burnShader.setFloatUniform(
+                "farbe",
+                android.graphics.Color.red(farbe) / 255f,
+                android.graphics.Color.green(farbe) / 255f,
+                android.graphics.Color.blue(farbe) / 255f,
+            )
+            burnShader.setFloatUniform("staerke", alpha * android.graphics.Color.alpha(farbe) / 255f)
+            return burnPaint
+        }
+
         private companion object {
             val LICHT_LAENGE = sqrt(LICHT_X * LICHT_X + LICHT_Y * LICHT_Y)
         }
@@ -380,6 +422,14 @@ float2 aussen(float2 p, float2 h, float r) {
     float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
     if (q.x > 0.0 && q.y > 0.0) return s * normalize(q);
     return q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y);
+}
+
+// Innerer Schatten wie Figma: Spread −40 vergrößert das Loch um 40 (Ecke mit), um [dy] verschoben;
+// wo es die Fläche nicht deckt, liegt der Schatten – ein weicher Saum oben bzw. unten, stärker an den
+// Rundungen. (0.2.123/0.2.124 hatten das Loch eingerückt: senkrechte Bänder an den Enden, Michelle)
+float innen(float2 p, float2 h, float dy, float spread, float weich) {
+    float d = abstand(p - float2(0.0, dy), h + spread, ecke + spread);
+    return smoothstep(-weich, weich, d);
 }
 """
 
@@ -436,14 +486,6 @@ uniform float glanzFein;
 uniform float feinVersatz;
 uniform float feinWeich;
 $FORM_AGSL
-// Innerer Schatten wie Figma: Spread −40 vergrößert das Loch um 40 (Ecke mit), um [dy] verschoben;
-// wo es die Fläche nicht deckt, liegt der Glanz – ein weicher Saum oben bzw. unten, stärker an den
-// Rundungen. (0.2.123/0.2.124 hatten das Loch eingerückt: senkrechte Bänder an den Enden, Michelle)
-float innen(float2 p, float2 h, float dy, float spread, float weich) {
-    float d = abstand(p - float2(0.0, dy), h + spread, ecke + spread);
-    return smoothstep(-weich, weich, d);
-}
-
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
     float2 p = xy - (flaeche.xy + h);
@@ -460,5 +502,22 @@ half4 main(float2 xy) {
     }
     a = clamp(a, 0.0, 1.0);
     return half4(a, a, a, a);
+}
+"""
+
+// BURN-Band (Kit: Inner Shadow y +40, r 30, Spread −40, LINEAR_BURN) für einen MULTIPLY-Pinsel:
+// vormultipliziert (Farbe · m, m), damit MULTIPLY außerhalb des Bands (m = 0) nichts ändert und im
+// Band Ziel · (1 − m · (1 − Farbe)) ergibt
+private val BURN_AGSL = """
+uniform float burnVersatz;
+uniform float burnWeich;
+uniform float3 farbe;
+uniform float staerke;
+$FORM_AGSL
+half4 main(float2 xy) {
+    float2 h = (flaeche.zw - flaeche.xy) * 0.5;
+    float2 p = xy - (flaeche.xy + h);
+    float m = clamp(staerke * innen(p, h, burnVersatz, burnVersatz, burnWeich), 0.0, 1.0);
+    return half4(half3(farbe * m), half(m));
 }
 """

@@ -105,6 +105,8 @@ fun Modifier.liMaterial(
                 if (native.isHardwareAccelerated) {
                     val p = pinsel as LiGlas.Pinsel
                     native.drawPath(path, p.kante(context, rect, ecke, 1f, dunkel))
+                    // Kit Clear/Small Active: abdunkelndes Band oben (nur Stufen mit burnHell/burnDunkel)
+                    p.burn(context, rect, ecke, 1f, dunkel)?.let { native.drawPath(path, it) }
                     native.drawPath(path, p.rand(context, 1f, dunkel))
                 }
             }
