@@ -61,6 +61,9 @@ enum class LiGlas(
     /** Eigene Füllung des Glases hell / dunkel (0 = keine, dann tönt das LiMaterial-Rezept). */
     val fuellungHell: Int = 0,
     val fuellungDunkel: Int = 0,
+    /** Mehrschichtige Füllung hell / dunkel statt [fuellungHell]/[fuellungDunkel] (großes Glas). */
+    private val schichtenHell: LiMaterial.Rezept? = null,
+    private val schichtenDunkel: LiMaterial.Rezept? = null,
 ) {
     /**
      * Standard (Dock, Leisten, Menüs). Kit „Liquid Glass – Regular“: Rand und Innenglanz. Als Füllung
@@ -86,10 +89,41 @@ enum class LiGlas(
     KLEIN(
         8f, 5f, 0.10f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
         0x14747480, 0x1F767680,
+    ),
+
+    /**
+     * Große Flächen mit Text (Kontextmenü, Blätter, Hinweisfenster), Kit „Liquid Glass – Regular –
+     * Large/Medium“ mit dessen Füllung: hell #FFFFFF @70 % LIGHTEN + #BFBFBF @10 % DARKEN, dunkel
+     * #1A1A1A @70 % und @90 % LUMINOSITY + #1A1A1A LIGHTEN – fast deckend, damit Text lesbar bleibt
+     * (HIG: regular für Menüs, Alerts, Seitenleisten). Rand, Innenglanz wie [REGULAR].
+     */
+    GROSS(
+        16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        schichtenHell = LiMaterial.Rezept(
+            1f,
+            LiMaterial.Schicht(0xB3FFFFFF.toInt(), mischung = LiMaterial.Mischung.AUFHELLEN),
+            LiMaterial.Schicht(0x1ABFBFBF, mischung = LiMaterial.Mischung.ABDUNKELN),
+        ),
+        schichtenDunkel = LiMaterial.Rezept(
+            1f,
+            LiMaterial.Schicht(0xB31A1A1A.toInt(), mischung = LiMaterial.Mischung.LUMINANZ),
+            LiMaterial.Schicht(0xE61A1A1A.toInt(), mischung = LiMaterial.Mischung.LUMINANZ),
+            LiMaterial.Schicht(0xFF1A1A1A.toInt(), mischung = LiMaterial.Mischung.AUFHELLEN),
+        ),
     );
 
     /** Eigene Füllung für das Erscheinungsbild, 0 = keine. */
     fun fuellung(dunkel: Boolean): Int = if (dunkel) fuellungDunkel else fuellungHell
+
+    /** Füllung als Schichten (großes Glas mit Mischmodi, sonst die einfache [fuellung]); null = keine. */
+    fun schichten(dunkel: Boolean): LiMaterial.Rezept? {
+        (if (dunkel) schichtenDunkel else schichtenHell)?.let { return it }
+        val farbe = fuellung(dunkel)
+        return if (farbe == 0) null else if (dunkel) einfachDunkel else einfachHell
+    }
+
+    private val einfachHell by lazy { LiMaterial.Rezept(1f, LiMaterial.Schicht(fuellungHell)) }
+    private val einfachDunkel by lazy { LiMaterial.Rezept(1f, LiMaterial.Schicht(fuellungDunkel)) }
 
     companion object {
         /** Nur zum Messen und Vergleichen: Glas aus, Flächen wie vor 5bcd0bf6. */

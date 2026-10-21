@@ -121,7 +121,13 @@ enum class LiMaterial(
     }
 
     /** Eine Farbschicht über dem unscharfen Hintergrund; [plus] = Mischmodus „Plus Lighter“. */
-    class Schicht(val farbe: Int, val plus: Boolean = false)
+    class Schicht(val farbe: Int, val plus: Boolean = false, val mischung: Mischung = if (plus) Mischung.PLUS else Mischung.NORMAL)
+
+    /**
+     * Mischmodi der Vorlagen (Sketch/Figma) mit Android-Entsprechung ab Android 10. LINEAR_DODGE =
+     * [PLUS]; LINEAR_BURN hat Android nicht ([ABDUNKELN] kommt ihm bei hellen Farben am nächsten).
+     */
+    enum class Mischung { NORMAL, PLUS, AUFHELLEN, ABDUNKELN, LUMINANZ }
 
     /**
      * Werte eines Erscheinungsbilds: Sättigung des Hintergrunds, Schichten von unten nach oben,
@@ -139,7 +145,13 @@ enum class LiMaterial(
                 paint.color = schicht.farbe
                 paint.alpha = (((schicht.farbe ushr 24) * alpha).roundToInt()).coerceIn(0, 255)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    paint.blendMode = if (schicht.plus) BlendMode.PLUS else null
+                    paint.blendMode = when (schicht.mischung) {
+                        Mischung.NORMAL -> null
+                        Mischung.PLUS -> BlendMode.PLUS
+                        Mischung.AUFHELLEN -> BlendMode.LIGHTEN
+                        Mischung.ABDUNKELN -> BlendMode.DARKEN
+                        Mischung.LUMINANZ -> BlendMode.LUMINOSITY
+                    }
                 }
                 canvas.drawPath(path, paint)
             }
