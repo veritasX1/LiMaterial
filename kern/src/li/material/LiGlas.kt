@@ -96,10 +96,11 @@ enum class LiGlas(
 
     /**
      * Nur über Fotos und Videos: schwächere Brechung, Fläche ohne Unschärfe (Abdunklung zeichnet der
-     * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, kein Innenglanz.
+     * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, Innenglanz 2× y ±40 r 10 (Richard 21.10.
+     * 12:45; das BURN-Band y +40 r 30 #E6E6E6 fehlt noch).
      */
     CLEAR(
-        14f, 8f, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f,
+        14f, 8f, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x1A / 255f,
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
         frostDp = 6f,
@@ -132,14 +133,15 @@ enum class LiGlas(
     ),
 
     /**
-     * Dock, Kit 27 „Dock-Material“ [10486:20667]/[10486:20742]: Füllung #999999 / #333333 @33 %,
-     * Schatten (0, 8) r 15 Schwarz 2 %, Rand mit Spread 0 (liegt ganz unter der Fläche, also keine
-     * Randlinie), seitlich ±1,25 #D0D0D0 (Spread nicht angegeben – wie bei den anderen Varianten −0,75
-     * angenommen), Innenglanz 2× y ±40 r 10 und fein 2× y ±1,25 r 0,25, je #282828 (Michelle 0.2.151).
+     * Dock, Kit 27 „Dock-Material“ [10486:20667]/[10486:20742]: Füllung #999999 / #333333 @33 %
+     * LUMINOSITY (Farben des Hintergrunds bleiben), Schatten (0, 8) r 15 Schwarz 2 %, Rand Spread 0,5
+     * #CCCCCC, seitlich ±1,25 Spread −0,75 #D0D0D0, Innenglanz 2× y ±40 r 10 und fein 2× y ±1,25
+     * r 0,25, je #282828 (Michelle 0.2.151, Rand/Mischung berichtigt Richard 21.10. 12:44).
      */
     DOCK(
-        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0, 0, 0x28 / 255f, 0x28 / 255f,
-        0x54999999, 0x54333333,
+        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x28 / 255f,
+        schichtenHell = LiMaterial.Rezept(1f, LiMaterial.Schicht(0x54999999, mischung = LiMaterial.Mischung.LUMINANZ)),
+        schichtenDunkel = LiMaterial.Rezept(1f, LiMaterial.Schicht(0x54333333, mischung = LiMaterial.Mischung.LUMINANZ)),
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
         glanzFein = 0x28 / 255f,
