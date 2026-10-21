@@ -142,6 +142,32 @@ enum class LiGlas(
     ),
 
     /**
+     * Getönter Knopf (Kit „Regular – Small, Prominent=True“, z. B. „Fertig“ im Wackelmodus): `White
+     * Backing` #FFFFFF @94 %, darüber der Akzent LINEAR_BURN (hier [LiMaterial.Mischung.ABDUNKELN]:
+     * über fast weißem Grund gleich), Akzent fest systemBlue hell #0088FF / dunkel #0091FF. Schatten wie
+     * Active (y 8, r 15, 2 % / 4 %), seitlich ±1,25 #E6E6E6, **ohne** Spread-0,5-Rand (Richard 21.10.
+     * 12:45). Innenglanz nennt das Kit für Prominent nicht – keiner. Schrift weiß; Kontrast Weiß auf
+     * #0088FF nur 3,5 : 1 (dunkel #0091FF 3,2 : 1), unter WCAG AA 4,5 wie bei Apple; bei „Kontrast
+     * erhöhen“ (keine Unschärfe) nimmt der Aufrufer die deckende Ersatzfarbe #0040DD (7,6 : 1).
+     */
+    GETOENT(
+        8f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0, 0, 0f, 0f,
+        schichtenHell = LiMaterial.Rezept(
+            1f,
+            LiMaterial.Schicht(0xF0FFFFFF.toInt()),
+            LiMaterial.Schicht(0xFF0088FF.toInt(), mischung = LiMaterial.Mischung.ABDUNKELN),
+        ),
+        schichtenDunkel = LiMaterial.Rezept(
+            1f,
+            LiMaterial.Schicht(0xF0FFFFFF.toInt()),
+            LiMaterial.Schicht(0xFF0091FF.toInt(), mischung = LiMaterial.Mischung.ABDUNKELN),
+        ),
+        seiteHell = 0xFFE6E6E6.toInt(), seiteDunkel = 0xFFE6E6E6.toInt(),
+        schattenHell = 0.02f, schattenDunkel = 0.04f, schattenRadiusDp = 15f,
+        frostDp = 6f,
+    ),
+
+    /**
      * Dock, Kit 27 „Dock-Material“ [10486:20667]/[10486:20742]: Füllung #999999 / #333333 @33 %
      * LUMINOSITY (Farben des Hintergrunds bleiben), Schatten (0, 8) r 15 Schwarz 2 %, Rand Spread 0,5
      * #CCCCCC, seitlich ±1,25 Spread −0,75 #D0D0D0, Innenglanz 2× y ±40 r 10 und fein 2× y ±1,25
