@@ -26,9 +26,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import android.os.Build
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -40,6 +45,9 @@ import androidx.compose.ui.platform.LocalContext
  * Ersatzfläche. Folgt dem Systemschalter für Unschärfe, ohne dass der Aufrufer etwas tun muss.
  * Macht das System selbst unscharf (Fensterunschärfe), ist [hintergrund] leer (`{}`); die Helligkeit
  * des Rezepts wird dann als schwarze Schicht nachgebildet. [dunkel] für Apps mit eigenem Schalter.
+ * Mit [glas] liegen Innenglanz, Lichtkante und Randlinie von Liquid Glass über dem Inhalt (ab
+ * Android 13, nur auf Hardware-Leinwand); die Füllung bleibt das Rezept, denn über einer
+ * Fensterunschärfe träfen die Mischmodi des Glases nur auf ein leeres Fenster.
  */
 @Composable
 fun Modifier.liMaterial(
@@ -47,6 +55,7 @@ fun Modifier.liMaterial(
     shape: Shape = RectangleShape,
     hintergrund: (DrawScope.() -> Unit)? = null,
     dunkel: Boolean = isSystemInDarkTheme(),
+    glas: LiGlas? = null,
 ): Modifier {
     val context = LocalContext.current
     var moeglich by remember { mutableStateOf(LiMaterialRegel.unschaerfeMoeglich(context)) }
@@ -59,9 +68,15 @@ fun Modifier.liMaterial(
     val ersatz = Color(aussehen.ersatz)
     val abdunkeln = Color.Black.copy(alpha = 1f - aussehen.rezept.helligkeit)
     val schichten = remember(aussehen) {
-        aussehen.rezept.schichten.map { Color(it.farbe) to if (it.plus) BlendMode.Plus else BlendMode.SrcOver }
+        aussehen.rezept.schichten.map { Color(it.farbe) to it.mischung.compose() }
     }
-    return clip(shape).drawBehind {
+    // Typ Any, weil LiGlas.Pinsel erst ab Android 13 geladen werden darf
+    val pinsel: Any? = remember(glas) {
+        if (glas != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) LiGlas.Pinsel(glas) else null
+    }
+    val rect = remember { android.graphics.RectF() }
+    val path = remember { android.graphics.Path() }
+    return clip(shape).drawWithContent {
         if (mitHintergrund) {
             hintergrund?.invoke(this)
             if (abdunkeln.alpha > 0f) drawRect(abdunkeln)
@@ -69,5 +84,30 @@ fun Modifier.liMaterial(
         } else {
             drawRect(ersatz)
         }
+        drawContent()
+        if (pinsel != null && LiGlas.moeglich() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val outline = shape.createOutline(size, layoutDirection, this)
+            val ecke = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+            rect.set(0f, 0f, size.width, size.height)
+            path.reset()
+            path.addRoundRect(rect, ecke, ecke, android.graphics.Path.Direction.CW)
+            drawIntoCanvas { canvas ->
+                val native = canvas.nativeCanvas
+                // RuntimeShader nur auf Hardware-Leinwand (LiLaunch 0.2.128: Absturz in Software)
+                if (native.isHardwareAccelerated) {
+                    val p = pinsel as LiGlas.Pinsel
+                    native.drawPath(path, p.kante(context, rect, ecke, 1f, dunkel))
+                    native.drawPath(path, p.rand(context, 1f, dunkel))
+                }
+            }
+        }
     }
+}
+
+private fun LiMaterial.Mischung.compose(): BlendMode = when (this) {
+    LiMaterial.Mischung.NORMAL -> BlendMode.SrcOver
+    LiMaterial.Mischung.PLUS -> BlendMode.Plus
+    LiMaterial.Mischung.AUFHELLEN -> BlendMode.Lighten
+    LiMaterial.Mischung.ABDUNKELN -> BlendMode.Darken
+    LiMaterial.Mischung.LUMINANZ -> BlendMode.Luminosity
 }
