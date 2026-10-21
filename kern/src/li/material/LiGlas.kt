@@ -101,7 +101,7 @@ enum class LiGlas(
         @JvmStatic
         fun moeglich(): Boolean = !aus && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
-        /** Innenglanz laut Kit, in pt = dp: Versatz und Einzug 40, Weichheit 10. */
+        /** Innenglanz laut Kit, in pt = dp: Versatz 40, Spread −40 (Loch größer), Weichheit 10. */
         private const val GLANZ_VERSATZ_DP = 40f
         private const val GLANZ_WEICH_DP = 10f
 
@@ -233,13 +233,11 @@ uniform float glanz;
 uniform float glanzVersatz;
 uniform float glanzWeich;
 $FORM_AGSL
-// Innerer Schatten wie Figma: Fläche um [glanzVersatz] eingerückt und um [dy] verschoben; wo sie
-// nicht deckt, liegt der Glanz – mit weichem Rand [glanzWeich]
+// Innerer Schatten wie Figma: Spread −40 vergrößert das Loch um 40 (Ecke mit), um [dy] verschoben;
+// wo es die Fläche nicht deckt, liegt der Glanz – ein weicher Saum oben bzw. unten, stärker an den
+// Rundungen. (0.2.123/0.2.124 hatten das Loch eingerückt: senkrechte Bänder an den Enden, Michelle)
 float innen(float2 p, float2 h, float dy) {
-    float2 hk = max(h - glanzVersatz, float2(0.0));
-    if (hk.x <= 0.0 || hk.y <= 0.0) return 1.0;
-    float rk = max(ecke - glanzVersatz, 0.0);
-    float d = abstand(p - float2(0.0, dy), hk, min(rk, min(hk.x, hk.y)));
+    float d = abstand(p - float2(0.0, dy), h + glanzVersatz, ecke + glanzVersatz);
     return smoothstep(-glanzWeich, glanzWeich, d);
 }
 
