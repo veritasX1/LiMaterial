@@ -117,6 +117,21 @@ enum class LiGlas(
     ),
 
     /**
+     * Geschlossener Ordner auf dem Home-Bildschirm (ad026645, Michelle: „flach“). Ordner gibt es im
+     * Kit nicht – **Annahme**: wie [KLEIN], dazu Innenglanz und Rand von „Regular – Small, Active=True“
+     * (2× Inner Shadow y ±40 r 10 #282828 / #1A1A1A LINEAR_DODGE; Rand Spread 0,5 #E8E8E8 / #A6A6A6).
+     * Füllung bleibt die durchscheinende von KLEIN: Die Active=True-Füllung ist ein fast deckendes
+     * Knopf-Grau, ein iOS-Ordner zeigt das Hintergrundbild. Ohne Seitenkanten, Schatten und das
+     * BURN-Band (#E6E6E6, r 30), bis der Vergleich mit dem iPhone zeigt, dass Tiefe fehlt
+     * (ordner-glas-notiz.md).
+     */
+    ORDNER(
+        8f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFE8E8E8.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        0x14747480, 0x1F767680,
+        frostDp = 6f,
+    ),
+
+    /**
      * Dock, Kit 27 „Dock-Material“ [10486:20667]/[10486:20742]: Füllung #999999 / #333333 @33 %,
      * Schatten (0, 8) r 15 Schwarz 2 %, Rand mit Spread 0 (liegt ganz unter der Fläche, also keine
      * Randlinie), seitlich ±1,25 #D0D0D0 (Spread nicht angegeben – wie bei den anderen Varianten −0,75
