@@ -246,6 +246,14 @@ enum class LiGlas(
         private const val GLANZ_VERSATZ_DP = 40f
         private const val GLANZ_WEICH_DP = 10f
 
+        /**
+         * Lichtfleck unter dem Finger (Prüfliste 15, Richard d: „Leuchten ab dem Finger“; Apple nennt
+         * keine Zahlen – **Annahme**): Radius 36 dp, volle Stärke hell 0,22 / dunkel 0,16 (additiv wie der Glanz).
+         */
+        private const val FINGER_RADIUS_DP = 36f
+        private const val FINGER_HELL = 0.22f
+        private const val FINGER_DUNKEL = 0.16f
+
         /** BURN-Band laut Kit: Versatz 40, Spread −40 (wie der Glanz), Weichheit 30. */
         private const val BURN_VERSATZ_DP = 40f
         private const val BURN_WEICH_DP = 30f
@@ -399,6 +407,20 @@ enum class LiGlas(
             canvas.restore()
         }
 
+        private var fingerX = 0f
+        private var fingerY = 0f
+        private var fingerStaerke = 0f
+
+        /**
+         * Berührung für die nächsten [kante]-Aufrufe: Lage in denselben Leinwandkoordinaten wie die
+         * Fläche, [staerke] 0 (aus) bis 1 (gedrückt). Bleibt stehen, bis sie wieder gesetzt wird.
+         */
+        fun finger(x: Float, y: Float, staerke: Float) {
+            fingerX = x
+            fingerY = y
+            fingerStaerke = staerke.coerceIn(0f, 1f)
+        }
+
         /** Innenglanz und Lichtkante für [flaeche]; [alpha] wie die Fläche (0–1). Pinsel ist [kantenPaint]. */
         fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean): Paint {
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
@@ -416,6 +438,12 @@ enum class LiGlas(
             kantenShader.setFloatUniform("glanzFein", glas.glanzFein * sichtbar)
             kantenShader.setFloatUniform("feinVersatz", LiMaterial.dp(context, GLANZ_FEIN_VERSATZ_DP))
             kantenShader.setFloatUniform("feinWeich", LiMaterial.dp(context, GLANZ_FEIN_WEICH_DP))
+            kantenShader.setFloatUniform("finger", fingerX, fingerY)
+            kantenShader.setFloatUniform(
+                "fingerStaerke",
+                fingerStaerke * (if (dunkel) FINGER_DUNKEL else FINGER_HELL) * sichtbar,
+            )
+            kantenShader.setFloatUniform("fingerRadius", LiMaterial.dp(context, FINGER_RADIUS_DP))
             return kantenPaint
         }
 
@@ -526,6 +554,9 @@ uniform float glanzWeich;
 uniform float glanzFein;
 uniform float feinVersatz;
 uniform float feinWeich;
+uniform float2 finger;
+uniform float fingerStaerke;
+uniform float fingerRadius;
 $FORM_AGSL
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
@@ -540,6 +571,13 @@ half4 main(float2 xy) {
     // Kit-Dock: feiner Glanz, Spread 0 – ein Saum von 1,25 oben und unten innen
     if (glanzFein > 0.0) {
         a += glanzFein * (innen(p, h, feinVersatz, 0.0, feinWeich) + innen(p, h, -feinVersatz, 0.0, feinWeich));
+    }
+    // Berührung: weicher runder Lichtfleck um den Finger (Annahme), an der Kante etwas kräftiger,
+    // damit das Licht wie bei iOS in den Rand läuft
+    if (fingerStaerke > 0.0) {
+        float r = length(xy - finger) / fingerRadius;
+        float fleck = 1.0 - smoothstep(0.0, 1.0, r);
+        a += fingerStaerke * fleck * (1.0 + band);
     }
     a = clamp(a, 0.0, 1.0);
     return half4(a, a, a, a);
