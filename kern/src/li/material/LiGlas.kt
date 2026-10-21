@@ -19,7 +19,10 @@ package li.material
 
 import android.content.Context
 import android.graphics.BlendMode
+import android.graphics.Canvas
+import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -64,6 +67,13 @@ enum class LiGlas(
     /** Mehrschichtige Füllung hell / dunkel statt [fuellungHell]/[fuellungDunkel] (großes Glas). */
     private val schichtenHell: LiMaterial.Rezept? = null,
     private val schichtenDunkel: LiMaterial.Rezept? = null,
+    /** Seitliche Randkanten (Kit: Drop Shadow x ±1,25, Spread −0,75, LINEAR_BURN) hell / dunkel, 0 = keine. */
+    val seiteHell: Int = 0,
+    val seiteDunkel: Int = 0,
+    /** Schatten (Kit: Drop Shadow y 8, Radius [schattenRadiusDp], Schwarz) Deckkraft hell / dunkel, 0 = keiner. */
+    val schattenHell: Float = 0f,
+    val schattenDunkel: Float = 0f,
+    val schattenRadiusDp: Float = 0f,
 ) {
     /**
      * Standard (Dock, Leisten, Menüs). Kit „Liquid Glass – Regular“: Rand und Innenglanz. Als Füllung
@@ -73,13 +83,19 @@ enum class LiGlas(
     REGULAR(
         16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
+        seiteHell = 0xFFDBDBDB.toInt(), seiteDunkel = 0xFFA6A6A6.toInt(),
+        schattenHell = 0.25f, schattenDunkel = 0.45f, schattenRadiusDp = 48f,
     ),
 
     /**
      * Nur über Fotos und Videos: schwächere Brechung, Fläche ohne Unschärfe (Abdunklung zeichnet der
      * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, kein Innenglanz.
      */
-    CLEAR(14f, 8f, 0.10f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f),
+    CLEAR(
+        14f, 8f, 0.10f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f,
+        seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
+        schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
+    ),
 
     /**
      * Kleine Bedienelemente (Kapseln, Ordnerplatte), Kit „Liquid Glass – Regular – Small“, nicht aktiv:
@@ -110,6 +126,8 @@ enum class LiGlas(
             LiMaterial.Schicht(0xE61A1A1A.toInt(), mischung = LiMaterial.Mischung.LUMINANZ),
             LiMaterial.Schicht(0xFF1A1A1A.toInt(), mischung = LiMaterial.Mischung.AUFHELLEN),
         ),
+        seiteHell = 0xFFDBDBDB.toInt(), seiteDunkel = 0xFFA6A6A6.toInt(),
+        schattenHell = 0.25f, schattenDunkel = 0.45f, schattenRadiusDp = 48f,
     );
 
     /** Eigene Füllung für das Erscheinungsbild, 0 = keine. */
@@ -142,6 +160,13 @@ enum class LiGlas(
         /** Randlinie: Spread 0,5 nach außen, als Strich halb innen, halb außen. */
         private const val RAND_DP = 1f
 
+        /** Seitliche Randkanten laut Kit: x ±1,25, Spread −0,75. */
+        private const val SEITE_X_DP = 1.25f
+        private const val SEITE_SPREAD_DP = 0.75f
+
+        /** Schatten laut Kit: y 8; Figma-Radius = 2 σ wie CSS. */
+        private const val SCHATTEN_Y_DP = 8f
+
         /** Licht von oben links wie bei iOS (Richtung zur Lichtquelle, Bildschirmkoordinaten). */
         private const val LICHT_X = -0.45f
         private const val LICHT_Y = -0.89f
@@ -169,6 +194,14 @@ enum class LiGlas(
             style = Paint.Style.STROKE
             blendMode = BlendMode.MULTIPLY
         }
+        private val seitenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            blendMode = BlendMode.MULTIPLY
+        }
+        private val seitenPfad = Path()
+        private val seitenMatrix = Matrix()
+        private val schattenShader = RuntimeShader(SCHATTEN_AGSL)
+        private val schattenPaint = Paint().apply { shader = schattenShader }
+        private val schattenFlaeche = RectF()
 
         /**
          * Setzt [inhalt] als Eingabe der Linse für die Fläche [flaeche] mit Eckenradius [eckePx]
@@ -196,6 +229,68 @@ enum class LiGlas(
             randPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
             randPaint.strokeWidth = LiMaterial.dp(context, RAND_DP)
             return randPaint
+        }
+
+        /**
+         * Randlinie und seitliche Randkanten des Kits um [pfad] (Umriss von [flaeche]), nur außerhalb
+         * der Fläche wie Figmas Drop Shadow. Die Seitenkanten sind die Fläche, um 1,25 dp seitlich
+         * verschoben und um 0,75 dp eingezogen: außen bleibt links und rechts eine Sichel von höchstens
+         * 0,5 dp, die zu den Ecken hin ausläuft. Geometrisch über den Pfad statt als Abstandsfeld,
+         * damit sie auch zu Formen mit Kurvenecken (Dock) passt.
+         */
+        fun randZeichnen(canvas: Canvas, context: Context, pfad: Path, flaeche: RectF, alpha: Float, dunkel: Boolean) {
+            if (flaeche.isEmpty) return
+            val seite = if (dunkel) glas.seiteDunkel else glas.seiteHell
+            canvas.save()
+            canvas.clipOutPath(pfad)
+            canvas.drawPath(pfad, rand(context, alpha, dunkel))
+            if (seite != 0) {
+                seitenPaint.color = seite
+                seitenPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+                val x = LiMaterial.dp(context, SEITE_X_DP)
+                val ein = LiMaterial.dp(context, SEITE_SPREAD_DP)
+                val sx = ((flaeche.width() - 2 * ein) / flaeche.width()).coerceAtLeast(0f)
+                val sy = ((flaeche.height() - 2 * ein) / flaeche.height()).coerceAtLeast(0f)
+                for (richtung in intArrayOf(-1, 1)) {
+                    seitenMatrix.setScale(sx, sy, flaeche.centerX(), flaeche.centerY())
+                    seitenMatrix.postTranslate(richtung * x, 0f)
+                    pfad.transform(seitenMatrix, seitenPfad)
+                    canvas.drawPath(seitenPfad, seitenPaint)
+                }
+            }
+            canvas.restore()
+        }
+
+        /**
+         * Schatten des Kits unter [pfad] (Umriss von [flaeche] mit Eckenradius [eckePx]), vor der
+         * Fläche zeichnen. Nur außerhalb der Fläche wie in Figma (Schatten hinter durchsichtigen
+         * Flächen aus), gerechnet als weicher Abstand zur Form statt Weichzeichner – ein Zeichenschritt.
+         */
+        fun schattenZeichnen(
+            canvas: Canvas,
+            context: Context,
+            pfad: Path,
+            flaeche: RectF,
+            eckePx: Float,
+            alpha: Float,
+            dunkel: Boolean,
+        ) {
+            val deckkraft = (if (dunkel) glas.schattenDunkel else glas.schattenHell) * alpha
+            if (deckkraft <= 0f || flaeche.isEmpty || !canvas.isHardwareAccelerated) return
+            val sigma = LiMaterial.dp(context, glas.schattenRadiusDp) / 2f
+            val y = LiMaterial.dp(context, SCHATTEN_Y_DP)
+            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
+            schattenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top + y, flaeche.right, flaeche.bottom + y)
+            schattenShader.setFloatUniform("ecke", ecke)
+            schattenShader.setFloatUniform("sigma", sigma)
+            schattenShader.setFloatUniform("deckkraft", deckkraft)
+            schattenFlaeche.set(flaeche)
+            schattenFlaeche.offset(0f, y)
+            schattenFlaeche.inset(-3 * sigma, -3 * sigma)
+            canvas.save()
+            canvas.clipOutPath(pfad)
+            canvas.drawRect(schattenFlaeche, schattenPaint)
+            canvas.restore()
         }
 
         /** Innenglanz und Lichtkante für [flaeche]; [alpha] wie die Fläche (0–1). Pinsel ist [kantenPaint]. */
@@ -261,6 +356,24 @@ half4 main(float2 xy) {
     half4 r = inhalt.eval(xy - n * v * (1.0 + farbsaum));
     half4 b = inhalt.eval(xy - n * v * (1.0 - farbsaum));
     return half4(r.r, g.g, b.b, g.a);
+}
+"""
+
+// Gaußscher Schatten einer abgerundeten Fläche, genähert über den Abstand: 1 − Φ(d / σ),
+// Φ über tanh (Abweichung < 1 %; 0,5 − 0,5·tanh t = 1 / (e^2t + 1)). Für Ecken klein gegen σ etwas zu hell, bei Kit-Maßen nicht sichtbar.
+private val SCHATTEN_AGSL = """
+uniform float sigma;
+uniform float deckkraft;
+$FORM_AGSL
+half4 main(float2 xy) {
+    float2 h = (flaeche.zw - flaeche.xy) * 0.5;
+    float2 p = xy - (flaeche.xy + h);
+    float d = abstand(p, h, ecke);
+    float x = d / sigma;
+    // tanh(t) = 1 − 2 / (e^2t + 1); tanh selbst ist in AGSL nicht sicher vorhanden; t begrenzt gegen Überlauf
+    float t = clamp(0.7978845608 * x * (1.0 + 0.044715 * x * x), -10.0, 10.0);
+    float a = deckkraft * (1.0 / (exp(2.0 * t) + 1.0));
+    return half4(0.0, 0.0, 0.0, a);
 }
 """
 
