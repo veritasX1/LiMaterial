@@ -44,7 +44,11 @@ import kotlin.math.sqrt
  * das Kit nicht aus: Linse, Farbsaum und Lichtkante sind Erstvorschläge zum Abgleich am iPhone (iOS 26.5).
  */
 enum class LiGlas(
-    /** Breite des brechenden Rands in dp. */
+    /**
+     * Breite des brechenden Rands in dp: Kit-„Tiefe“ (refractionRadius) 30 bei allen Varianten
+     * (Michelle 21.10., vorher 8–16 geschätzt); begrenzt durch den Eckenradius – eine Kapsel bricht
+     * ganz, nicht nur am Rand.
+     */
     val linseDp: Float,
     /** Größte Verschiebung am äußersten Rand in dp. */
     val staerkeDp: Float,
@@ -95,7 +99,7 @@ enum class LiGlas(
      * (#FFFFFF @70 % LIGHTEN) deckt fast und passt nicht zum durchsichtigen Dock am iPhone (Michelle 0.2.122).
      */
     REGULAR(
-        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        30f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
         seiteHell = 0xFFDBDBDB.toInt(), seiteDunkel = 0xFFA6A6A6.toInt(),
         schattenHell = 0.25f, schattenDunkel = 0.45f, schattenRadiusDp = 48f,
@@ -107,7 +111,7 @@ enum class LiGlas(
      * r 30 #E6E6E6 (Richard 21.10. 12:45; dunkel nicht eigens belegt – Annahme gleiche Farbe).
      */
     CLEAR(
-        14f, 8f, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x1A / 255f,
+        30f, 8f, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x1A / 255f,
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
         frostDp = 6f,
@@ -120,7 +124,7 @@ enum class LiGlas(
      * weil die Flächen nur 30–60 dp groß sind.
      */
     KLEIN(
-        8f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
+        30f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
         0x14747480, 0x1F767680,
         frostDp = 6f,
     ),
@@ -135,7 +139,7 @@ enum class LiGlas(
      * Vergleich mit dem iPhone zeigt, dass Tiefe fehlt (ordner-glas-notiz.md).
      */
     ORDNER(
-        8f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFE8E8E8.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        30f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFE8E8E8.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
         frostDp = 6f,
         burnHell = 0xFFE6E6E6.toInt(), burnDunkel = 0xFFE6E6E6.toInt(),
@@ -151,7 +155,7 @@ enum class LiGlas(
      * erhöhen“ (keine Unschärfe) nimmt der Aufrufer die deckende Ersatzfarbe #0040DD (7,6 : 1).
      */
     GETOENT(
-        8f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0, 0, 0f, 0f,
+        30f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0, 0, 0f, 0f,
         schichtenHell = LiMaterial.Rezept(
             1f,
             LiMaterial.Schicht(0xF0FFFFFF.toInt()),
@@ -174,7 +178,7 @@ enum class LiGlas(
      * r 0,25, je #282828 (Michelle 0.2.151, Rand/Mischung berichtigt Richard 21.10. 12:44).
      */
     DOCK(
-        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x28 / 255f,
+        30f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x28 / 255f,
         schichtenHell = LiMaterial.Rezept(1f, LiMaterial.Schicht(0x54999999, mischung = LiMaterial.Mischung.LUMINANZ)),
         schichtenDunkel = LiMaterial.Rezept(1f, LiMaterial.Schicht(0x54333333, mischung = LiMaterial.Mischung.LUMINANZ)),
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
@@ -190,7 +194,7 @@ enum class LiGlas(
      * (HIG: regular für Menüs, Alerts, Seitenleisten). Rand, Innenglanz wie [REGULAR].
      */
     GROSS(
-        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        30f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         schichtenHell = LiMaterial.Rezept(
             1f,
             LiMaterial.Schicht(0xB3FFFFFF.toInt(), mischung = LiMaterial.Mischung.AUFHELLEN),
@@ -220,6 +224,15 @@ enum class LiGlas(
     private val einfachDunkel by lazy { LiMaterial.Rezept(1f, LiMaterial.Schicht(fuellungDunkel)) }
 
     companion object {
+        /** Nur zum Messen (DEBUG_FOLDER --ef linse/--ef staerke): Linsenbreite/-stärke in dp für alle Stufen, 0 = Stufe. */
+        @JvmStatic
+        @Volatile
+        var debugLinseDp = 0f
+
+        @JvmStatic
+        @Volatile
+        var debugStaerkeDp = 0f
+
         /** Nur zum Messen und Vergleichen: Glas aus, Flächen wie vor 5bcd0bf6. */
         @JvmStatic
         @Volatile
@@ -306,8 +319,10 @@ enum class LiGlas(
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             linsenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             linsenShader.setFloatUniform("ecke", ecke)
-            linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, glas.linseDp), ecke.coerceAtLeast(1f)))
-            linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, glas.staerkeDp))
+            val linseDp = if (debugLinseDp > 0f) debugLinseDp else glas.linseDp
+            val staerkeDp = if (debugStaerkeDp > 0f) debugStaerkeDp else glas.staerkeDp
+            linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, linseDp), ecke.coerceAtLeast(1f)))
+            linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, staerkeDp))
             linsenShader.setFloatUniform("farbsaum", glas.farbsaum)
             return linsenShader
         }
