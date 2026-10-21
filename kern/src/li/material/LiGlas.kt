@@ -58,15 +58,38 @@ enum class LiGlas(
     /** Innenglanz (Kit: 2× Inner Shadow y ±40, Radius 10, Spread −40, LINEAR_DODGE), Helligkeit hell / dunkel. */
     val glanzHell: Float,
     val glanzDunkel: Float,
+    /** Eigene Füllung des Glases hell / dunkel (0 = keine, dann tönt das LiMaterial-Rezept). */
+    val fuellungHell: Int = 0,
+    val fuellungDunkel: Int = 0,
 ) {
-    /** Standard (Dock, Leisten, Menüs): über der unscharfen Fassung. Kit „Liquid Glass – Regular“. */
-    REGULAR(16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f),
+    /**
+     * Standard (Dock, Leisten, Menüs). Kit „Liquid Glass – Regular“: Rand und Innenglanz. Als Füllung
+     * die schwache des kleinen Glases (#747480 @8 % / #767680 @12 %): Die Füllung der großen Variante
+     * (#FFFFFF @70 % LIGHTEN) deckt fast und passt nicht zum durchsichtigen Dock am iPhone (Michelle 0.2.122).
+     */
+    REGULAR(
+        16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        0x14747480, 0x1F767680,
+    ),
 
     /**
      * Nur über Fotos und Videos: schwächere Brechung, Fläche ohne Unschärfe (Abdunklung zeichnet der
      * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, kein Innenglanz.
      */
-    CLEAR(14f, 8f, 0.10f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f);
+    CLEAR(14f, 8f, 0.10f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f),
+
+    /**
+     * Kleine Bedienelemente (Kapseln, Ordnerplatte), Kit „Liquid Glass – Regular – Small“, nicht aktiv:
+     * Füllung #747480 @8 % / #767680 @12 %, Rand #EBEBEB / #E6E6E6, kein Innenglanz. Schmalere Linse,
+     * weil die Flächen nur 30–60 dp groß sind.
+     */
+    KLEIN(
+        8f, 5f, 0.10f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
+        0x14747480, 0x1F767680,
+    );
+
+    /** Eigene Füllung für das Erscheinungsbild, 0 = keine. */
+    fun fuellung(dunkel: Boolean): Int = if (dunkel) fuellungDunkel else fuellungHell
 
     companion object {
         /** Nur zum Messen und Vergleichen: Glas aus, Flächen wie vor 5bcd0bf6. */
