@@ -76,6 +76,11 @@ enum class LiGlas(
     val schattenRadiusDp: Float = 0f,
     /** Feiner Innenglanz (Kit-Dock: 2× Inner Shadow y ±1,25, Radius 0,25, #282828 LINEAR_DODGE), 0 = keiner. */
     val glanzFein: Float = 0f,
+    /**
+     * Frost des Figma-Effekts GLASS (Kit C.1): Dock 3, Small/Clear 6, Medium/Large 16. Der Aufrufer
+     * wählt danach die Fassung (σ = Frost / 2); muss einer von LiWallpaper.GLASS_FROSTS sein.
+     */
+    val frostDp: Float = 16f,
 ) {
     /**
      * Standard (Dock, Leisten, Menüs). Kit „Liquid Glass – Regular“: Rand und Innenglanz. Als Füllung
@@ -83,7 +88,7 @@ enum class LiGlas(
      * (#FFFFFF @70 % LIGHTEN) deckt fast und passt nicht zum durchsichtigen Dock am iPhone (Michelle 0.2.122).
      */
     REGULAR(
-        16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
         seiteHell = 0xFFDBDBDB.toInt(), seiteDunkel = 0xFFA6A6A6.toInt(),
         schattenHell = 0.25f, schattenDunkel = 0.45f, schattenRadiusDp = 48f,
@@ -94,9 +99,10 @@ enum class LiGlas(
      * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, kein Innenglanz.
      */
     CLEAR(
-        14f, 8f, 0.10f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f,
+        14f, 8f, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f,
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
+        frostDp = 6f,
     ),
 
     /**
@@ -105,8 +111,9 @@ enum class LiGlas(
      * weil die Flächen nur 30–60 dp groß sind.
      */
     KLEIN(
-        8f, 5f, 0.10f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
+        8f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
         0x14747480, 0x1F767680,
+        frostDp = 6f,
     ),
 
     /**
@@ -116,11 +123,12 @@ enum class LiGlas(
      * angenommen), Innenglanz 2× y ±40 r 10 und fein 2× y ±1,25 r 0,25, je #282828 (Michelle 0.2.151).
      */
     DOCK(
-        16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0, 0, 0x28 / 255f, 0x28 / 255f,
+        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0, 0, 0x28 / 255f, 0x28 / 255f,
         0x54999999, 0x54333333,
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
         glanzFein = 0x28 / 255f,
+        frostDp = 3f,
     ),
 
     /**
@@ -130,7 +138,7 @@ enum class LiGlas(
      * (HIG: regular für Menüs, Alerts, Seitenleisten). Rand, Innenglanz wie [REGULAR].
      */
     GROSS(
-        16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        16f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         schichtenHell = LiMaterial.Rezept(
             1f,
             LiMaterial.Schicht(0xB3FFFFFF.toInt(), mischung = LiMaterial.Mischung.AUFHELLEN),
