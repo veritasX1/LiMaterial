@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
  * Ersatzfläche. Folgt dem Systemschalter für Unschärfe, ohne dass der Aufrufer etwas tun muss.
  * Macht das System selbst unscharf (Fensterunschärfe), ist [hintergrund] leer (`{}`); die Helligkeit
  * des Rezepts wird dann als schwarze Schicht nachgebildet. [dunkel] für Apps mit eigenem Schalter.
+ * Mit [shape] = [LiEckeShape] haben Beschnitt, Kante und Randlinie die geglätteten Ecken des Kits 27.
  * Mit [glas] liegen Innenglanz, Lichtkante und Randlinie von Liquid Glass über dem Inhalt (ab
  * Android 13, nur auf Hardware-Leinwand); die Füllung bleibt das Rezept, denn über einer
  * Fensterunschärfe träfen die Mischmodi des Glases nur auf ein leeres Fenster.
@@ -86,11 +87,18 @@ fun Modifier.liMaterial(
         }
         drawContent()
         if (pinsel != null && LiGlas.moeglich() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val outline = shape.createOutline(size, layoutDirection, this)
-            val ecke = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
             rect.set(0f, 0f, size.width, size.height)
             path.reset()
-            path.addRoundRect(rect, ecke, ecke, android.graphics.Path.Direction.CW)
+            val ecke: Float
+            if (shape is LiEckeShape) {
+                // 5bcd0bf6: Kante und Rand auf derselben geglätteten Kurve wie der Beschnitt
+                ecke = shape.eckePx(size, this)
+                shape.umriss(path, rect, ecke)
+            } else {
+                val outline = shape.createOutline(size, layoutDirection, this)
+                ecke = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: 0f
+                path.addRoundRect(rect, ecke, ecke, android.graphics.Path.Direction.CW)
+            }
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
                 // RuntimeShader nur auf Hardware-Leinwand (LiLaunch 0.2.128: Absturz in Software)
