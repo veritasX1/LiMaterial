@@ -1,0 +1,184 @@
+/*
+ * Copyright 2026, LiSoftware
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package li.material
+
+import android.content.Context
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.RuntimeShader
+import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Liquid Glass wie iOS 27 (Karte 5bcd0bf6, LI-GESTALTUNG „Grundsatz“ 21.10.2026): Am Rand einer
+ * abgerundeten Fläche bricht das Glas den Hintergrund wie eine Linse, mit leichtem Farbsaum, und
+ * eine schmale Lichtkante liegt obenauf. Die Unschärfe bleibt Sache der Fläche (vorab unscharfe
+ * Fassung in LiLaunch); dieses Glas verschiebt nur, wo sie abgetastet wird – ein Zeichenschritt,
+ * keine zusätzliche Unschärfe. Rechenweg wie Kyant „Backdrop“ und Launcher OS (am 21.10. ausgewertet),
+ * Code eigen.
+ *
+ * Apple nennt öffentlich nur die Arten (regular, clear) und 35 % Abdunklung unter clear über hellem
+ * Inhalt (HIG Materials, ~/Team/Referenz/ios27-macos27-quellen.md). Alle Zahlen hier sind
+ * Erstvorschläge zum Abgleich am iPhone (iOS 26.5).
+ */
+enum class LiGlas(
+    /** Breite des brechenden Rands in dp. */
+    val linseDp: Float,
+    /** Größte Verschiebung am äußersten Rand in dp. */
+    val staerkeDp: Float,
+    /** Farbsaum: Rot und Blau weichen um diesen Anteil der Verschiebung ab. */
+    val farbsaum: Float,
+    /** Breite der Lichtkante in dp. */
+    val kanteDp: Float,
+    /** Deckkraft der Lichtkante hell / dunkel. */
+    val kanteHell: Float,
+    val kanteDunkel: Float,
+) {
+    /** Standard (Dock, Leisten, Menüs): über der unscharfen Fassung. */
+    REGULAR(16f, 10f, 0.12f, 1.2f, 0.55f, 0.35f),
+
+    /** Nur über Fotos und Videos: schwächere Brechung, Fläche ohne Unschärfe (Abdunklung zeichnet der Aufrufer). */
+    CLEAR(14f, 8f, 0.10f, 1.0f, 0.6f, 0.4f);
+
+    companion object {
+        /** Nur zum Messen und Vergleichen: Glas aus, Flächen wie vor 5bcd0bf6. */
+        @JvmStatic
+        @Volatile
+        var aus = false
+
+        /** Liquid Glass braucht RuntimeShader (Android 13). */
+        @JvmStatic
+        fun moeglich(): Boolean = !aus && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+        /** Licht von oben links wie bei iOS (Richtung zur Lichtquelle, Bildschirmkoordinaten). */
+        private const val LICHT_X = -0.45f
+        private const val LICHT_Y = -0.89f
+    }
+
+    /**
+     * Ein Pinsel je Fläche, ohne Zuteilung beim Zeichnen. [linse] nimmt den Inhalt (z. B. den
+     * Ausschnitt der Fassung) und gibt ihn gebrochen zurück; [kante] zeichnet die Lichtkante
+     * danach über die Tönungsschichten.
+     */
+    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
+    class Pinsel(private val glas: LiGlas) {
+        private val linsenShader = RuntimeShader(LINSE_AGSL)
+        private val kantenShader = RuntimeShader(KANTE_AGSL)
+        private var inhalt: Shader? = null
+
+        @JvmField
+        val kantenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = kantenShader }
+
+        /**
+         * Setzt [inhalt] als Eingabe der Linse für die Fläche [flaeche] mit Eckenradius [eckePx]
+         * (Leinwandkoordinaten) und gibt den Shader für den Pinsel der Fläche zurück.
+         */
+        fun linse(context: Context, inhalt: Shader, flaeche: RectF, eckePx: Float): Shader {
+            if (inhalt !== this.inhalt) {
+                linsenShader.setInputShader("inhalt", inhalt)
+                this.inhalt = inhalt
+            }
+            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f)
+            linsenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
+            linsenShader.setFloatUniform("ecke", ecke)
+            linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, glas.linseDp), ecke.coerceAtLeast(1f)))
+            linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, glas.staerkeDp))
+            linsenShader.setFloatUniform("farbsaum", glas.farbsaum)
+            return linsenShader
+        }
+
+        /** Lichtkante für [flaeche]; [alpha] wie die Fläche (0–1). Pinsel ist [kantenPaint]. */
+        fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean): Paint {
+            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f)
+            val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * alpha
+            kantenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
+            kantenShader.setFloatUniform("ecke", ecke)
+            kantenShader.setFloatUniform("breite", LiMaterial.dp(context, glas.kanteDp))
+            kantenShader.setFloatUniform("licht", LICHT_X / LICHT_LAENGE, LICHT_Y / LICHT_LAENGE)
+            kantenShader.setFloatUniform("staerke", staerke)
+            return kantenPaint
+        }
+
+        private companion object {
+            val LICHT_LAENGE = sqrt(LICHT_X * LICHT_X + LICHT_Y * LICHT_Y)
+        }
+    }
+}
+
+/** Abstand zum Rand einer abgerundeten Fläche (negativ innen) und Richtung nach außen. */
+private const val FORM_AGSL = """
+uniform float4 flaeche;
+uniform float ecke;
+
+float abstand(float2 p, float2 h, float r) {
+    float2 q = abs(p) - h + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+// Richtung nach außen; auf der Mittellinie einer Kapsel ist der Gradient null, dann die kürzere Achse
+float2 aussen(float2 p, float2 h, float r) {
+    float2 q = abs(p) - h + r;
+    float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    if (q.x > 0.0 && q.y > 0.0) return s * normalize(q);
+    return q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y);
+}
+"""
+
+private val LINSE_AGSL = """
+uniform shader inhalt;
+uniform float linse;
+uniform float staerke;
+uniform float farbsaum;
+$FORM_AGSL
+half4 main(float2 xy) {
+    float2 h = (flaeche.zw - flaeche.xy) * 0.5;
+    float2 p = xy - (flaeche.xy + h);
+    float tiefe = -abstand(p, h, ecke);
+    if (tiefe >= linse) return inhalt.eval(xy);
+    // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
+    float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
+    float v = (1.0 - sqrt(1.0 - x * x)) * staerke;
+    // nach innen abtasten wie eine Sammellinse
+    float2 n = aussen(p, h, ecke);
+    half4 g = inhalt.eval(xy - n * v);
+    if (farbsaum <= 0.0) return g;
+    half4 r = inhalt.eval(xy - n * v * (1.0 + farbsaum));
+    half4 b = inhalt.eval(xy - n * v * (1.0 - farbsaum));
+    return half4(r.r, g.g, b.b, g.a);
+}
+"""
+
+private val KANTE_AGSL = """
+uniform float breite;
+uniform float2 licht;
+uniform float staerke;
+$FORM_AGSL
+half4 main(float2 xy) {
+    float2 h = (flaeche.zw - flaeche.xy) * 0.5;
+    float2 p = xy - (flaeche.xy + h);
+    float tiefe = -abstand(p, h, ecke);
+    float band = 1.0 - smoothstep(0.0, breite, tiefe);
+    // hell, wo der Rand zum Licht zeigt, schwächer gegenüber (Gegenlicht), dazwischen kaum
+    float d = dot(aussen(p, h, ecke), licht);
+    float a = band * staerke * (d > 0.0 ? pow(d, 1.5) : 0.45 * pow(-d, 1.5));
+    return half4(a, a, a, a);
+}
+"""
