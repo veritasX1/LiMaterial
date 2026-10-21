@@ -18,6 +18,7 @@
 package li.material
 
 import android.content.Context
+import android.graphics.BlendMode
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.RuntimeShader
@@ -35,9 +36,9 @@ import kotlin.math.sqrt
  * keine zusätzliche Unschärfe. Rechenweg wie Kyant „Backdrop“ und Launcher OS (am 21.10. ausgewertet),
  * Code eigen.
  *
- * Apple nennt öffentlich nur die Arten (regular, clear) und 35 % Abdunklung unter clear über hellem
- * Inhalt (HIG Materials, ~/Team/Referenz/ios27-macos27-quellen.md). Alle Zahlen hier sind
- * Erstvorschläge zum Abgleich am iPhone (iOS 26.5).
+ * Randlinie und Innenglanz aus Apples UI-Kit iOS 27 (Figma, Seite „Materials“, Michelle 21.10.,
+ * ~/Team/Referenz/ios27-macos27-masse.md §A.3). Die Parameter des Figma-Effekts „Glass“ selbst gibt
+ * das Kit nicht aus: Linse, Farbsaum und Lichtkante sind Erstvorschläge zum Abgleich am iPhone (iOS 26.5).
  */
 enum class LiGlas(
     /** Breite des brechenden Rands in dp. */
@@ -51,12 +52,21 @@ enum class LiGlas(
     /** Deckkraft der Lichtkante hell / dunkel. */
     val kanteHell: Float,
     val kanteDunkel: Float,
+    /** Randlinie (Kit: Schatten mit Spread 0,5, LINEAR_BURN) hell / dunkel. */
+    val randHell: Int,
+    val randDunkel: Int,
+    /** Innenglanz (Kit: 2× Inner Shadow y ±40, Radius 10, Spread −40, LINEAR_DODGE), Helligkeit hell / dunkel. */
+    val glanzHell: Float,
+    val glanzDunkel: Float,
 ) {
-    /** Standard (Dock, Leisten, Menüs): über der unscharfen Fassung. */
-    REGULAR(16f, 10f, 0.12f, 1.2f, 0.55f, 0.35f),
+    /** Standard (Dock, Leisten, Menüs): über der unscharfen Fassung. Kit „Liquid Glass – Regular“. */
+    REGULAR(16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f),
 
-    /** Nur über Fotos und Videos: schwächere Brechung, Fläche ohne Unschärfe (Abdunklung zeichnet der Aufrufer). */
-    CLEAR(14f, 8f, 0.10f, 1.0f, 0.6f, 0.4f);
+    /**
+     * Nur über Fotos und Videos: schwächere Brechung, Fläche ohne Unschärfe (Abdunklung zeichnet der
+     * Aufrufer). Kit „Liquid Glass – Clear“: Rand #CCCCCC, kein Innenglanz.
+     */
+    CLEAR(14f, 8f, 0.10f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0f, 0f);
 
     companion object {
         /** Nur zum Messen und Vergleichen: Glas aus, Flächen wie vor 5bcd0bf6. */
@@ -67,6 +77,13 @@ enum class LiGlas(
         /** Liquid Glass braucht RuntimeShader (Android 13). */
         @JvmStatic
         fun moeglich(): Boolean = !aus && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+
+        /** Innenglanz laut Kit, in pt = dp: Versatz und Einzug 40, Weichheit 10. */
+        private const val GLANZ_VERSATZ_DP = 40f
+        private const val GLANZ_WEICH_DP = 10f
+
+        /** Randlinie: Spread 0,5 nach außen, als Strich halb innen, halb außen. */
+        private const val RAND_DP = 1f
 
         /** Licht von oben links wie bei iOS (Richtung zur Lichtquelle, Bildschirmkoordinaten). */
         private const val LICHT_X = -0.45f
@@ -87,6 +104,12 @@ enum class LiGlas(
         @JvmField
         val kantenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = kantenShader }
 
+        // LINEAR_BURN gibt es auf Android nicht; MULTIPLY dunkelt bei hellen Randfarben fast gleich ab
+        private val randPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            blendMode = BlendMode.MULTIPLY
+        }
+
         /**
          * Setzt [inhalt] als Eingabe der Linse für die Fläche [flaeche] mit Eckenradius [eckePx]
          * (Leinwandkoordinaten) und gibt den Shader für den Pinsel der Fläche zurück.
@@ -105,7 +128,17 @@ enum class LiGlas(
             return linsenShader
         }
 
-        /** Lichtkante für [flaeche]; [alpha] wie die Fläche (0–1). Pinsel ist [kantenPaint]. */
+        /** Randlinie für den Umriss der Fläche; [alpha] wie die Fläche (0–1). */
+        fun rand(context: Context, alpha: Float, dunkel: Boolean): Paint {
+            val farbe = if (dunkel) glas.randDunkel else glas.randHell
+            // Deckkraft wirkt bei MULTIPLY als Mischung zu Weiß: halb ausgeblendet = halb so dunkel
+            randPaint.color = farbe
+            randPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+            randPaint.strokeWidth = LiMaterial.dp(context, RAND_DP)
+            return randPaint
+        }
+
+        /** Innenglanz und Lichtkante für [flaeche]; [alpha] wie die Fläche (0–1). Pinsel ist [kantenPaint]. */
         fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean): Paint {
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f)
             val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * alpha
@@ -114,6 +147,9 @@ enum class LiGlas(
             kantenShader.setFloatUniform("breite", LiMaterial.dp(context, glas.kanteDp))
             kantenShader.setFloatUniform("licht", LICHT_X / LICHT_LAENGE, LICHT_Y / LICHT_LAENGE)
             kantenShader.setFloatUniform("staerke", staerke)
+            kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * alpha)
+            kantenShader.setFloatUniform("glanzVersatz", LiMaterial.dp(context, GLANZ_VERSATZ_DP))
+            kantenShader.setFloatUniform("glanzWeich", LiMaterial.dp(context, GLANZ_WEICH_DP))
             return kantenPaint
         }
 
@@ -170,7 +206,20 @@ private val KANTE_AGSL = """
 uniform float breite;
 uniform float2 licht;
 uniform float staerke;
+uniform float glanz;
+uniform float glanzVersatz;
+uniform float glanzWeich;
 $FORM_AGSL
+// Innerer Schatten wie Figma: Fläche um [glanzVersatz] eingerückt und um [dy] verschoben; wo sie
+// nicht deckt, liegt der Glanz – mit weichem Rand [glanzWeich]
+float innen(float2 p, float2 h, float dy) {
+    float2 hk = max(h - glanzVersatz, float2(0.0));
+    if (hk.x <= 0.0 || hk.y <= 0.0) return 1.0;
+    float rk = max(ecke - glanzVersatz, 0.0);
+    float d = abstand(p - float2(0.0, dy), hk, min(rk, min(hk.x, hk.y)));
+    return smoothstep(-glanzWeich, glanzWeich, d);
+}
+
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
     float2 p = xy - (flaeche.xy + h);
@@ -179,6 +228,9 @@ half4 main(float2 xy) {
     // hell, wo der Rand zum Licht zeigt, schwächer gegenüber (Gegenlicht), dazwischen kaum
     float d = dot(aussen(p, h, ecke), licht);
     float a = band * staerke * (d > 0.0 ? pow(d, 1.5) : 0.45 * pow(-d, 1.5));
+    // Kit: zwei innere Schatten (y +40 und −40) addieren ihre Helligkeit
+    a += glanz * (innen(p, h, glanzVersatz) + innen(p, h, -glanzVersatz));
+    a = clamp(a, 0.0, 1.0);
     return half4(a, a, a, a);
 }
 """
