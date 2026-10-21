@@ -74,6 +74,8 @@ enum class LiGlas(
     val schattenHell: Float = 0f,
     val schattenDunkel: Float = 0f,
     val schattenRadiusDp: Float = 0f,
+    /** Feiner Innenglanz (Kit-Dock: 2× Inner Shadow y ±1,25, Radius 0,25, #282828 LINEAR_DODGE), 0 = keiner. */
+    val glanzFein: Float = 0f,
 ) {
     /**
      * Standard (Dock, Leisten, Menüs). Kit „Liquid Glass – Regular“: Rand und Innenglanz. Als Füllung
@@ -105,6 +107,20 @@ enum class LiGlas(
     KLEIN(
         8f, 5f, 0.10f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
         0x14747480, 0x1F767680,
+    ),
+
+    /**
+     * Dock, Kit 27 „Dock-Material“ [10486:20667]/[10486:20742]: Füllung #999999 / #333333 @33 %,
+     * Schatten (0, 8) r 15 Schwarz 2 %, Rand mit Spread 0 (liegt ganz unter der Fläche, also keine
+     * Randlinie), seitlich ±1,25 #D0D0D0 (Spread nicht angegeben – wie bei den anderen Varianten −0,75
+     * angenommen), Innenglanz 2× y ±40 r 10 und fein 2× y ±1,25 r 0,25, je #282828 (Michelle 0.2.151).
+     */
+    DOCK(
+        16f, 10f, 0.12f, 1.2f, 0.35f, 0.25f, 0, 0, 0x28 / 255f, 0x28 / 255f,
+        0x54999999, 0x54333333,
+        seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
+        schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
+        glanzFein = 0x28 / 255f,
     ),
 
     /**
@@ -156,6 +172,10 @@ enum class LiGlas(
         /** Innenglanz laut Kit, in pt = dp: Versatz 40, Spread −40 (Loch größer), Weichheit 10. */
         private const val GLANZ_VERSATZ_DP = 40f
         private const val GLANZ_WEICH_DP = 10f
+
+        /** Feiner Innenglanz des Kit-Docks: Versatz 1,25, Weichheit 0,25 (Spread 0). */
+        private const val GLANZ_FEIN_VERSATZ_DP = 1.25f
+        private const val GLANZ_FEIN_WEICH_DP = 0.25f
 
         /** Randlinie: Spread 0,5 nach außen, als Strich halb innen, halb außen. */
         private const val RAND_DP = 1f
@@ -243,7 +263,7 @@ enum class LiGlas(
             val seite = if (dunkel) glas.seiteDunkel else glas.seiteHell
             canvas.save()
             canvas.clipOutPath(pfad)
-            canvas.drawPath(pfad, rand(context, alpha, dunkel))
+            if ((if (dunkel) glas.randDunkel else glas.randHell) != 0) canvas.drawPath(pfad, rand(context, alpha, dunkel))
             if (seite != 0) {
                 seitenPaint.color = seite
                 seitenPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
@@ -307,6 +327,9 @@ enum class LiGlas(
             kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * sichtbar)
             kantenShader.setFloatUniform("glanzVersatz", LiMaterial.dp(context, GLANZ_VERSATZ_DP))
             kantenShader.setFloatUniform("glanzWeich", LiMaterial.dp(context, GLANZ_WEICH_DP))
+            kantenShader.setFloatUniform("glanzFein", glas.glanzFein * sichtbar)
+            kantenShader.setFloatUniform("feinVersatz", LiMaterial.dp(context, GLANZ_FEIN_VERSATZ_DP))
+            kantenShader.setFloatUniform("feinWeich", LiMaterial.dp(context, GLANZ_FEIN_WEICH_DP))
             return kantenPaint
         }
 
@@ -384,13 +407,16 @@ uniform float staerke;
 uniform float glanz;
 uniform float glanzVersatz;
 uniform float glanzWeich;
+uniform float glanzFein;
+uniform float feinVersatz;
+uniform float feinWeich;
 $FORM_AGSL
 // Innerer Schatten wie Figma: Spread −40 vergrößert das Loch um 40 (Ecke mit), um [dy] verschoben;
 // wo es die Fläche nicht deckt, liegt der Glanz – ein weicher Saum oben bzw. unten, stärker an den
 // Rundungen. (0.2.123/0.2.124 hatten das Loch eingerückt: senkrechte Bänder an den Enden, Michelle)
-float innen(float2 p, float2 h, float dy) {
-    float d = abstand(p - float2(0.0, dy), h + glanzVersatz, ecke + glanzVersatz);
-    return smoothstep(-glanzWeich, glanzWeich, d);
+float innen(float2 p, float2 h, float dy, float spread, float weich) {
+    float d = abstand(p - float2(0.0, dy), h + spread, ecke + spread);
+    return smoothstep(-weich, weich, d);
 }
 
 half4 main(float2 xy) {
@@ -402,7 +428,11 @@ half4 main(float2 xy) {
     float d = dot(aussen(p, h, ecke), licht);
     float a = band * staerke * (d > 0.0 ? pow(d, 1.5) : 0.45 * pow(-d, 1.5));
     // Kit: zwei innere Schatten (y +40 und −40) addieren ihre Helligkeit
-    a += glanz * (innen(p, h, glanzVersatz) + innen(p, h, -glanzVersatz));
+    a += glanz * (innen(p, h, glanzVersatz, glanzVersatz, glanzWeich) + innen(p, h, -glanzVersatz, glanzVersatz, glanzWeich));
+    // Kit-Dock: feiner Glanz, Spread 0 – ein Saum von 1,25 oben und unten innen
+    if (glanzFein > 0.0) {
+        a += glanzFein * (innen(p, h, feinVersatz, 0.0, feinWeich) + innen(p, h, -feinVersatz, 0.0, feinWeich));
+    }
     a = clamp(a, 0.0, 1.0);
     return half4(a, a, a, a);
 }
