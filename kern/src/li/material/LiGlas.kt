@@ -156,10 +156,13 @@ enum class LiGlas(
     class Pinsel(private val glas: LiGlas) {
         private val linsenShader = RuntimeShader(LINSE_AGSL)
         private val kantenShader = RuntimeShader(KANTE_AGSL)
-        private var inhalt: Shader? = null
 
+        // Kit: Innenglanz LINEAR_DODGE = additiv (Jean-Marie B7; vorher SRC_OVER, auf Hell schwächer)
         @JvmField
-        val kantenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = kantenShader }
+        val kantenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = kantenShader
+            blendMode = BlendMode.PLUS
+        }
 
         // LINEAR_BURN gibt es auf Android nicht; MULTIPLY dunkelt bei hellen Randfarben fast gleich ab
         private val randPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -172,11 +175,11 @@ enum class LiGlas(
          * (Leinwandkoordinaten) und gibt den Shader für den Pinsel der Fläche zurück.
          */
         fun linse(context: Context, inhalt: Shader, flaeche: RectF, eckePx: Float): Shader {
-            if (inhalt !== this.inhalt) {
-                linsenShader.setInputShader("inhalt", inhalt)
-                this.inhalt = inhalt
-            }
-            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f)
+            // Jedes Mal: setInputShader übernimmt die native Fassung des Kinds samt lokaler Matrix
+            // zum Zeitpunkt des Aufrufs; ein späteres setLocalMatrix erreicht die Linse sonst nicht
+            // (Jean-Marie B1, RuntimeShader.java SDK 37) – der Ausschnitt wanderte nicht mit
+            linsenShader.setInputShader("inhalt", inhalt)
+            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             linsenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             linsenShader.setFloatUniform("ecke", ecke)
             linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, glas.linseDp), ecke.coerceAtLeast(1f)))
@@ -197,14 +200,16 @@ enum class LiGlas(
 
         /** Innenglanz und Lichtkante für [flaeche]; [alpha] wie die Fläche (0–1). Pinsel ist [kantenPaint]. */
         fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean): Paint {
-            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f)
-            val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * alpha
+            val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
+            // Leere Fläche (z. B. Suchkapsel bei Fortschritt 0): nichts zeichnen (Jean-Marie B4)
+            val sichtbar = if (flaeche.isEmpty) 0f else alpha
+            val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * sichtbar
             kantenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             kantenShader.setFloatUniform("ecke", ecke)
             kantenShader.setFloatUniform("breite", LiMaterial.dp(context, glas.kanteDp))
             kantenShader.setFloatUniform("licht", LICHT_X / LICHT_LAENGE, LICHT_Y / LICHT_LAENGE)
             kantenShader.setFloatUniform("staerke", staerke)
-            kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * alpha)
+            kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * sichtbar)
             kantenShader.setFloatUniform("glanzVersatz", LiMaterial.dp(context, GLANZ_VERSATZ_DP))
             kantenShader.setFloatUniform("glanzWeich", LiMaterial.dp(context, GLANZ_WEICH_DP))
             return kantenPaint
