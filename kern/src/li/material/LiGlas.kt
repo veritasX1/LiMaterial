@@ -32,6 +32,14 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
+ * Randband und größte Randverschiebung des Glases für alle Stufen, mit dem Messmuster am Dock gegen das
+ * iPhone geeicht (Michelle 22.10., 0.2.183: Wölbung 0,07, Band 14, Stärke 8). Vorher Kit-Tiefe 30 und
+ * geschätzte Stärken 5–10. Auf Dateiebene, weil Enum-Einträge den Companion noch nicht nutzen dürfen.
+ */
+private const val LINSE_DP = 14f
+private const val STAERKE_DP = 8f
+
+/**
  * Liquid Glass wie iOS 27 (Karte 5bcd0bf6, LI-GESTALTUNG „Grundsatz“ 21.10.2026): Am Rand einer
  * abgerundeten Fläche bricht das Glas den Hintergrund wie eine Linse, mit leichtem Farbsaum, und
  * eine schmale Lichtkante liegt obenauf. Die Unschärfe bleibt Sache der Fläche (vorab unscharfe
@@ -45,7 +53,7 @@ import kotlin.math.sqrt
  */
 enum class LiGlas(
     /**
-     * Breite des brechenden Rands in dp: [LINSE_DP] bei allen Varianten (geeicht 22.10.; Kit-„Tiefe“ 30
+     * Breite des brechenden Rands in dp: LINSE_DP bei allen Varianten (geeicht 22.10.; Kit-„Tiefe“ 30
      * wirkte am iPhone-Vergleich zu breit); begrenzt durch die halbe kürzere Seite.
      */
     val linseDp: Float,
@@ -247,14 +255,6 @@ enum class LiGlas(
          * bei Dock-Größe; siehe [WOELBUNG_BEZUG_DP].
          */
         const val WOELBUNG = 0.07f
-
-        /**
-         * Randband und größte Randverschiebung für alle Stufen, mit dem Messmuster am Dock gegen das iPhone
-         * geeicht (Michelle 22.10., 0.2.183: Wölbung 0,07, Band 14, Stärke 8). Vorher Kit-Tiefe 30 und
-         * geschätzte Stärken 5–10.
-         */
-        const val LINSE_DP = 14f
-        const val STAERKE_DP = 8f
 
         /**
          * Bezugsgröße der Wölbung: halbe kürzere Seite des Docks (103 dp hoch), an dem sie geeicht wurde.
