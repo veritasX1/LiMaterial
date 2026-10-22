@@ -263,6 +263,11 @@ enum class LiGlas(
          */
         private const val WOELBUNG_BEZUG_DP = 51.5f
 
+        /** Nur zum Eichen (DEBUG_FOLDER --ef farbsaum): Farbsaum für alle Stufen, < 0 = Stufe. */
+        @JvmStatic
+        @Volatile
+        var debugFarbsaum = -1f
+
         /** Nur zum Eichen (DEBUG_FOLDER --ef woelbung): Wölbung für alle Stufen, < 0 = [WOELBUNG]. */
         @JvmStatic
         @Volatile
@@ -373,7 +378,7 @@ enum class LiGlas(
             val groesse = sqrt(LiMaterial.dp(context, WOELBUNG_BEZUG_DP) / halb.coerceAtLeast(1f)).coerceIn(0.4f, 2f)
             linsenShader.setFloatUniform("woelbung", woelbung * groesse)
             linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, staerkeDp))
-            linsenShader.setFloatUniform("farbsaum", glas.farbsaum)
+            linsenShader.setFloatUniform("farbsaum", if (debugFarbsaum >= 0f) debugFarbsaum else glas.farbsaum)
             return linsenShader
         }
 
