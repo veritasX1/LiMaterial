@@ -261,7 +261,7 @@ enum class LiGlas(
          * der Hintergrund am Rand der Fläche zur Mitte hin herangeholt wird (0 = flach wie bis d19cf15),
          * bei Dock-Größe; siehe [WOELBUNG_BEZUG_DP].
          */
-        const val WOELBUNG = 0.07f
+        const val WOELBUNG = 0.16f
 
         /**
          * Bezugsgröße der Wölbung: halbe kürzere Seite des Docks (103 dp hoch), an dem sie geeicht wurde.
@@ -281,7 +281,7 @@ enum class LiGlas(
          * Lebendiges, aber dünnes Glas (58b4ac27, Olaf 22.10.): 0.2.211 „schwache Nachahmung“, 0.2.212 mit
          * Fase 32 %/28 dp und 1,2 × Fase „klobig, dickes Glas“; iPhone-Ordner über dem Gitter: helle Randkante
          * nur 8–12 % der Kachel, Brechung subtil (Michelle). Jetzt Fase 13 % (höchstens 16 dp), Verschiebung
-         * 0,8 × Fase, Lupe 4 %, Funkeln 0,4 – Ausgangswerte zum Eichen: --ef linseanteil, --ef staerkezufase,
+         * 0,8 × Fase, Lupe 4 %, Funkeln 0,4; Wölbung 0,16 (Linien krümmen sich zu Bögen) – Ausgangswerte zum Eichen: --ef linseanteil, --ef staerkezufase,
          * --ef lupe, --ef funkeln.
          */
         const val STAERKE_ZU_FASE = 0.8f
@@ -311,8 +311,8 @@ enum class LiGlas(
          * Grau an Ordner und Dock geeicht (Michelle 22.10., 0.2.196); Messschalter --ef flaechenglanz / --ef randglanz.
          */
         const val FLAECHEN_GLANZ = 0.15f
-        const val RAND_GLANZ = 0.22f
-        private const val RAND_GLANZ_BREITE_DP = 4f
+        const val RAND_GLANZ = 0.1f
+        private const val RAND_GLANZ_BREITE_DP = 2.5f
 
         @JvmStatic
         @Volatile
@@ -351,6 +351,23 @@ enum class LiGlas(
         @JvmStatic
         @Volatile
         var lichtDrehung = 0f
+
+        /**
+         * Umrahmung dezent wie iOS (58b4ac27, Olaf 22.10.: „Rand zu betont, iOS nur hauchfeine Lichtkante“):
+         * Lichtkante 60 %, abdunkelnde Randlinie und Seitenkanten 50 %. Messschalter --ef kante, --ef randlinie.
+         */
+        const val KANTE_FAKTOR = 0.6f
+        const val RANDLINIE_FAKTOR = 0.5f
+
+        @JvmStatic
+        @Volatile
+        var debugKante = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugRandlinie = -1f
+
+        internal fun randlinie() = if (debugRandlinie >= 0f) debugRandlinie else RANDLINIE_FAKTOR
 
         /** Nur zum Eichen (DEBUG_FOLDER --ef farbsaum): Farbsaum für alle Stufen, < 0 = Stufe. */
         @JvmStatic
@@ -506,7 +523,7 @@ enum class LiGlas(
             val farbe = if (dunkel) glas.randDunkel else glas.randHell
             // Deckkraft wirkt bei MULTIPLY als Mischung zu Weiß: halb ausgeblendet = halb so dunkel
             randPaint.color = farbe
-            randPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+            randPaint.alpha = (alpha * randlinie() * 255).toInt().coerceIn(0, 255)
             randPaint.strokeWidth = LiMaterial.dp(context, RAND_DP)
             return randPaint
         }
@@ -525,12 +542,12 @@ enum class LiGlas(
             aussenPfade(context, pfad, flaeche)
             if (farbe != 0) {
                 randFuellung.color = farbe
-                randFuellung.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+                randFuellung.alpha = (alpha * randlinie() * 255).toInt().coerceIn(0, 255)
                 canvas.drawPath(ringPfad, randFuellung)
             }
             if (seite != 0) {
                 seitenPaint.color = seite
-                seitenPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+                seitenPaint.alpha = (alpha * randlinie() * 255).toInt().coerceIn(0, 255)
                 canvas.drawPath(seitenAussen, seitenPaint)
             }
         }
@@ -634,7 +651,8 @@ enum class LiGlas(
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             // Leere Fläche (z. B. Suchkapsel bei Fortschritt 0): nichts zeichnen (Jean-Marie B4)
             val sichtbar = if (flaeche.isEmpty) 0f else alpha
-            val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * sichtbar
+            val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * sichtbar *
+                (if (debugKante >= 0f) debugKante else KANTE_FAKTOR)
             kantenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             kantenShader.setFloatUniform("ecke", ecke)
             kantenShader.setFloatUniform("breite", LiMaterial.dp(context, glas.kanteDp))
