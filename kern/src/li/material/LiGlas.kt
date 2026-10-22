@@ -281,11 +281,11 @@ enum class LiGlas(
 
         /**
          * Flächen- und Rand-Glanz (e5f3627c, Michelle 22.10. am gezoomten iPhone-Ordner: breiter Schimmer
-         * über die Fläche und ein der Rundung folgender Glanz, breiter als die Lichtkante). Erstwerte,
-         * dezent; Messschalter --ef flaechenglanz / --ef randglanz.
+         * über die Fläche und ein der Rundung folgender Glanz, breiter als die Lichtkante). Auf ruhigem
+         * Grau an Ordner und Dock geeicht (Michelle 22.10., 0.2.196); Messschalter --ef flaechenglanz / --ef randglanz.
          */
-        const val FLAECHEN_GLANZ = 0.08f
-        const val RAND_GLANZ = 0.14f
+        const val FLAECHEN_GLANZ = 0.15f
+        const val RAND_GLANZ = 0.16f
         private const val RAND_GLANZ_BREITE_DP = 4f
 
         @JvmStatic
