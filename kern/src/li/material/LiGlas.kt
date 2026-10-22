@@ -301,9 +301,10 @@ enum class LiGlas(
 
         /**
          * Deckkraft der Glas-Füllung (be035c82, Olaf 22.10.: Dock „zu milchig“; physisches Glas ist klar,
-         * der Charakter kommt aus Brechung und Glanz). 1 = Kit; Messschalter --ef fuellung.
+         * der Charakter kommt aus Brechung und Glanz). Über dem Messgitter auf 0,2 geeicht – Durchsicht
+         * ≈ 85 %, glasklar wie die physischen Beispiele (Michelle 22.10.); 1 = Kit. Messschalter --ef fuellung.
          */
-        const val FUELLUNG_FAKTOR = 1f
+        const val FUELLUNG_FAKTOR = 0.2f
 
         @JvmStatic
         @Volatile
