@@ -45,9 +45,8 @@ import kotlin.math.sqrt
  */
 enum class LiGlas(
     /**
-     * Breite des brechenden Rands in dp: Kit-„Tiefe“ (refractionRadius) 30 bei allen Varianten
-     * (Michelle 21.10., vorher 8–16 geschätzt); begrenzt durch die halbe kürzere Seite – eine Kapsel
-     * oder ein Ordnersymbol bricht ganz, nicht nur am Rand.
+     * Breite des brechenden Rands in dp: [LINSE_DP] bei allen Varianten (geeicht 22.10.; Kit-„Tiefe“ 30
+     * wirkte am iPhone-Vergleich zu breit); begrenzt durch die halbe kürzere Seite.
      */
     val linseDp: Float,
     /** Größte Verschiebung am äußersten Rand in dp. */
@@ -99,7 +98,7 @@ enum class LiGlas(
      * (#FFFFFF @70 % LIGHTEN) deckt fast und passt nicht zum durchsichtigen Dock am iPhone (Michelle 0.2.122).
      */
     REGULAR(
-        30f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        LINSE_DP, STAERKE_DP, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
         seiteHell = 0xFFDBDBDB.toInt(), seiteDunkel = 0xFFA6A6A6.toInt(),
         schattenHell = 0.25f, schattenDunkel = 0.45f, schattenRadiusDp = 48f,
@@ -111,7 +110,7 @@ enum class LiGlas(
      * r 30 #E6E6E6 (Richard 21.10. 12:45; dunkel nicht eigens belegt – Annahme gleiche Farbe).
      */
     CLEAR(
-        30f, 8f, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x1A / 255f,
+        LINSE_DP, STAERKE_DP, 0.2f, 1.0f, 0.4f, 0.3f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x1A / 255f,
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.02f, schattenRadiusDp = 15f,
         frostDp = 6f,
@@ -124,7 +123,7 @@ enum class LiGlas(
      * weil die Flächen nur 30–60 dp groß sind.
      */
     KLEIN(
-        30f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
+        LINSE_DP, STAERKE_DP, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFEBEBEB.toInt(), 0xFFE6E6E6.toInt(), 0f, 0f,
         0x14747480, 0x1F767680,
         frostDp = 6f,
     ),
@@ -139,7 +138,7 @@ enum class LiGlas(
      * Vergleich mit dem iPhone zeigt, dass Tiefe fehlt (ordner-glas-notiz.md).
      */
     ORDNER(
-        30f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFE8E8E8.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        LINSE_DP, STAERKE_DP, 0.2f, 1.0f, 0.3f, 0.2f, 0xFFE8E8E8.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
         frostDp = 6f,
         burnHell = 0xFFE6E6E6.toInt(), burnDunkel = 0xFFE6E6E6.toInt(),
@@ -155,7 +154,7 @@ enum class LiGlas(
      * erhöhen“ (keine Unschärfe) nimmt der Aufrufer die deckende Ersatzfarbe #0040DD (7,6 : 1).
      */
     GETOENT(
-        30f, 5f, 0.2f, 1.0f, 0.3f, 0.2f, 0, 0, 0f, 0f,
+        LINSE_DP, STAERKE_DP, 0.2f, 1.0f, 0.3f, 0.2f, 0, 0, 0f, 0f,
         schichtenHell = LiMaterial.Rezept(
             1f,
             LiMaterial.Schicht(0xF0FFFFFF.toInt()),
@@ -178,7 +177,7 @@ enum class LiGlas(
      * r 0,25, je #282828 (Michelle 0.2.151, Rand/Mischung berichtigt Richard 21.10. 12:44).
      */
     DOCK(
-        30f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x28 / 255f,
+        LINSE_DP, STAERKE_DP, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFCCCCCC.toInt(), 0xFFCCCCCC.toInt(), 0x28 / 255f, 0x28 / 255f,
         schichtenHell = LiMaterial.Rezept(1f, LiMaterial.Schicht(0x54999999, mischung = LiMaterial.Mischung.LUMINANZ)),
         schichtenDunkel = LiMaterial.Rezept(1f, LiMaterial.Schicht(0x54333333, mischung = LiMaterial.Mischung.LUMINANZ)),
         seiteHell = 0xFFD0D0D0.toInt(), seiteDunkel = 0xFFD0D0D0.toInt(),
@@ -194,7 +193,7 @@ enum class LiGlas(
      * (HIG: regular für Menüs, Alerts, Seitenleisten). Rand, Innenglanz wie [REGULAR].
      */
     GROSS(
-        30f, 10f, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
+        LINSE_DP, STAERKE_DP, 0.2f, 1.2f, 0.35f, 0.25f, 0xFFDBDBDB.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         schichtenHell = LiMaterial.Rezept(
             1f,
             LiMaterial.Schicht(0xB3FFFFFF.toInt(), mischung = LiMaterial.Mischung.AUFHELLEN),
@@ -244,10 +243,25 @@ enum class LiGlas(
         /**
          * Wölbung der Fläche (e5f3627c, Michelle 22.10. am iPhone: Apple wirkt wie eine konvexe Linse –
          * Streifengrenzen bauchen zur Mitte, die Stauchung sitzt nur im schmalen Rand). Anteil, um den
-         * der Hintergrund am Rand der Fläche zur Mitte hin herangeholt wird (0 = flach wie bis d19cf15).
-         * Erstvorschlag zum Eichen mit dem Messmuster.
+         * der Hintergrund am Rand der Fläche zur Mitte hin herangeholt wird (0 = flach wie bis d19cf15),
+         * bei Dock-Größe; siehe [WOELBUNG_BEZUG_DP].
          */
-        const val WOELBUNG = 0.08f
+        const val WOELBUNG = 0.07f
+
+        /**
+         * Randband und größte Randverschiebung für alle Stufen, mit dem Messmuster am Dock gegen das iPhone
+         * geeicht (Michelle 22.10., 0.2.183: Wölbung 0,07, Band 14, Stärke 8). Vorher Kit-Tiefe 30 und
+         * geschätzte Stärken 5–10.
+         */
+        const val LINSE_DP = 14f
+        const val STAERKE_DP = 8f
+
+        /**
+         * Bezugsgröße der Wölbung: halbe kürzere Seite des Docks (103 dp hoch), an dem sie geeicht wurde.
+         * Kleinere Flächen wölben stärker, größere ruhiger (mit der Wurzel), wie am iPhone: runde
+         * Sperrcode-Tasten stark, große Panels sanft (Michelle 22.10.).
+         */
+        private const val WOELBUNG_BEZUG_DP = 51.5f
 
         /** Nur zum Eichen (DEBUG_FOLDER --ef woelbung): Wölbung für alle Stufen, < 0 = [WOELBUNG]. */
         @JvmStatic
@@ -355,7 +369,9 @@ enum class LiGlas(
             val halb = min(flaeche.width(), flaeche.height()) / 2f
             linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, linseDp), halb).coerceAtLeast(1f))
             linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
-            linsenShader.setFloatUniform("woelbung", if (debugWoelbung >= 0f) debugWoelbung else WOELBUNG)
+            val woelbung = if (debugWoelbung >= 0f) debugWoelbung else WOELBUNG
+            val groesse = sqrt(LiMaterial.dp(context, WOELBUNG_BEZUG_DP) / halb.coerceAtLeast(1f)).coerceIn(0.4f, 2f)
+            linsenShader.setFloatUniform("woelbung", woelbung * groesse)
             linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, staerkeDp))
             linsenShader.setFloatUniform("farbsaum", glas.farbsaum)
             return linsenShader
