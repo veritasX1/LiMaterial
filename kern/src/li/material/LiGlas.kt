@@ -458,8 +458,16 @@ enum class LiGlas(
         }
 
         /** [scharf]: schärfere Fassung für den Rand (radialer Frost), null = überall [inhalt]. */
+        /** [einfach]: in Bewegung ohne Farbsaum (eine Abtastung je Pixel statt drei), siehe BackdropPainter. */
         @JvmOverloads
-        fun linse(context: Context, inhalt: Shader, flaeche: RectF, eckePx: Float, scharf: Shader? = null): Shader {
+        fun linse(
+            context: Context,
+            inhalt: Shader,
+            flaeche: RectF,
+            eckePx: Float,
+            scharf: Shader? = null,
+            einfach: Boolean = false,
+        ): Shader {
             // Jedes Mal: setInputShader übernimmt die native Fassung des Kinds samt lokaler Matrix
             // zum Zeitpunkt des Aufrufs; ein späteres setLocalMatrix erreicht die Linse sonst nicht
             // (Jean-Marie B1, RuntimeShader.java SDK 37) – der Ausschnitt wanderte nicht mit
@@ -486,7 +494,10 @@ enum class LiGlas(
             val staerkePx = if (debugStaerkeDp > 0f) LiMaterial.dp(context, staerkeDp)
             else band * (if (debugStaerkeZuFase >= 0f) debugStaerkeZuFase else STAERKE_ZU_FASE)
             linsenShader.setFloatUniform("staerke", staerkePx)
-            linsenShader.setFloatUniform("farbsaum", if (debugFarbsaum >= 0f) debugFarbsaum else glas.farbsaum)
+            linsenShader.setFloatUniform(
+                "farbsaum",
+                if (einfach) 0f else if (debugFarbsaum >= 0f) debugFarbsaum else glas.farbsaum,
+            )
             return linsenShader
         }
 
@@ -745,10 +756,15 @@ half4 main(float2 xy) {
     }
     // Radialer Frost: zur Mitte die Fassung der Stufe, zum Rand die schärfere
     float w = 1.0 - radial * min(dot(q, q), 1.0);
-    half4 g = mix(scharf.eval(xy + d), inhalt.eval(xy + d), w);
+    half4 g = inhalt.eval(xy + d);
+    if (radial > 0.0) g = mix(scharf.eval(xy + d), g, w);
     if (farbsaum <= 0.0 || (d.x == 0.0 && d.y == 0.0)) return g;
-    half4 r = mix(scharf.eval(xy + d * (1.0 + farbsaum)), inhalt.eval(xy + d * (1.0 + farbsaum)), w);
-    half4 b = mix(scharf.eval(xy + d * (1.0 - farbsaum)), inhalt.eval(xy + d * (1.0 - farbsaum)), w);
+    half4 r = inhalt.eval(xy + d * (1.0 + farbsaum));
+    half4 b = inhalt.eval(xy + d * (1.0 - farbsaum));
+    if (radial > 0.0) {
+        r = mix(scharf.eval(xy + d * (1.0 + farbsaum)), r, w);
+        b = mix(scharf.eval(xy + d * (1.0 - farbsaum)), b, w);
+    }
     return half4(r.r, g.g, b.b, g.a);
 }
 """
