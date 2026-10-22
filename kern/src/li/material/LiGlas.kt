@@ -226,7 +226,10 @@ enum class LiGlas(
 
     /** Füllung als Schichten (großes Glas mit Mischmodi, sonst die einfache [fuellung]); null = keine. */
     fun schichten(dunkel: Boolean): LiMaterial.Rezept? {
-        val faktor = if (debugFuellung >= 0f) debugFuellung else FUELLUNG_FAKTOR
+        // Klare Füllung nur für Glas ohne Schrift (Dock, Ordner, Widget-Platte); Blätter, Menüs und Knöpfe mit
+        // Schrift brauchen ihre Füllung für die Lesbarkeit (6d191e64: „Bearbeiten“ schwarz auf dunklem Bild)
+        val faktor = if (this != DOCK && this != ORDNER && this != CLEAR) 1f
+        else if (debugFuellung >= 0f) debugFuellung else FUELLUNG_FAKTOR
         (if (dunkel) schichtenDunkel else schichtenHell)?.let { it.alphaFaktor = faktor; return it }
         val farbe = fuellung(dunkel)
         val rezept = if (farbe == 0) null else if (dunkel) einfachDunkel else einfachHell
