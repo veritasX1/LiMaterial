@@ -263,6 +263,18 @@ enum class LiGlas(
          */
         private const val WOELBUNG_BEZUG_DP = 51.5f
 
+        /**
+         * Breite des Randbands als Anteil der halben kürzeren Seite (e5f3627c, Michelle 22.10. am
+         * iPhone-Sperrcode: Verschiebung nur in den äußersten 15–18 % des Radius, Mitte klar), höchstens
+         * LINSE_DP. Vorher fest 14 dp – am Dock etwa 27 %, doppelt so breit wie bei Apple.
+         */
+        const val LINSE_ANTEIL = 0.17f
+
+        /** Nur zum Eichen (DEBUG_FOLDER --ef linseanteil): Anteil für alle Stufen, < 0 = [LINSE_ANTEIL]. */
+        @JvmStatic
+        @Volatile
+        var debugLinseAnteil = -1f
+
         /** Nur zum Eichen (DEBUG_FOLDER --ef farbsaum): Farbsaum für alle Stufen, < 0 = Stufe. */
         @JvmStatic
         @Volatile
@@ -372,7 +384,9 @@ enum class LiGlas(
             // Begrenzt durch die halbe kürzere Seite, nicht durch den Eckenradius: Bis 60c75c8 war das Band
             // auf Ordnersymbol, Widget und Kacheln (kleine Ecke) nur wenige dp breit (Michelle, e5f3627c)
             val halb = min(flaeche.width(), flaeche.height()) / 2f
-            linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, linseDp), halb).coerceAtLeast(1f))
+            val anteil = if (debugLinseAnteil >= 0f) debugLinseAnteil else LINSE_ANTEIL
+            val band = if (debugLinseDp > 0f) LiMaterial.dp(context, linseDp) else min(LiMaterial.dp(context, linseDp), halb * anteil)
+            linsenShader.setFloatUniform("linse", min(band, halb).coerceAtLeast(1f))
             linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
             val woelbung = if (debugWoelbung >= 0f) debugWoelbung else WOELBUNG
             val groesse = sqrt(LiMaterial.dp(context, WOELBUNG_BEZUG_DP) / halb.coerceAtLeast(1f)).coerceIn(0.4f, 2f)
