@@ -241,6 +241,19 @@ enum class LiGlas(
         @Volatile
         var debugInnen = false
 
+        /**
+         * Wölbung der Fläche (e5f3627c, Michelle 22.10. am iPhone: Apple wirkt wie eine konvexe Linse –
+         * Streifengrenzen bauchen zur Mitte, die Stauchung sitzt nur im schmalen Rand). Anteil, um den
+         * der Hintergrund am Rand der Fläche zur Mitte hin herangeholt wird (0 = flach wie bis d19cf15).
+         * Erstvorschlag zum Eichen mit dem Messmuster.
+         */
+        const val WOELBUNG = 0.08f
+
+        /** Nur zum Eichen (DEBUG_FOLDER --ef woelbung): Wölbung für alle Stufen, < 0 = [WOELBUNG]. */
+        @JvmStatic
+        @Volatile
+        var debugWoelbung = -1f
+
         /** Nur zum Messen und Vergleichen: Glas aus, Flächen wie vor 5bcd0bf6. */
         @JvmStatic
         @Volatile
@@ -342,6 +355,7 @@ enum class LiGlas(
             val halb = min(flaeche.width(), flaeche.height()) / 2f
             linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, linseDp), halb).coerceAtLeast(1f))
             linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
+            linsenShader.setFloatUniform("woelbung", if (debugWoelbung >= 0f) debugWoelbung else WOELBUNG)
             linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, staerkeDp))
             linsenShader.setFloatUniform("farbsaum", glas.farbsaum)
             return linsenShader
@@ -520,25 +534,33 @@ uniform float linse;
 uniform float staerke;
 uniform float farbsaum;
 uniform float richtung;
+uniform float woelbung;
 $FORM_AGSL
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
     float2 p = xy - (flaeche.xy + h);
+    // Wölbung wie eine flache konvexe Linse: zur Mitte hin herangeholt, mit dem Abstand von der Mitte
+    // quadratisch zunehmend – gerade Linien bauchen zur Mitte (iPhone-Sperrcode über Streifen)
+    float2 q = p / max(h, float2(1.0));
+    float2 d = -p * woelbung * min(dot(q, q), 1.0);
     float tiefe = -abstand(p, h, ecke);
-    if (tiefe >= linse) return inhalt.eval(xy);
-    // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
-    float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
-    float v = (1.0 - sqrt(1.0 - x * x)) * staerke * richtung;
-    // Richtung aus einer runderen Form (Ecke × 1,5) und etwas Anteil zur Mitte, sonst knickt die
-    // Verschiebung an den Diagonalen der Ecken sichtbar ab
-    float2 n = aussen(p, h, min(ecke * 1.5, min(h.x, h.y)));
-    n = normalize(n + 0.3 * p / max(length(p), 1.0));
-    // nach außen abtasten wie der Rand eines Tropfens: Was neben der Fläche liegt, erscheint im Rand
-    // (iPhone-Dock iOS 26.5: der blaue Streifen über dem Dock als helle Linie in dessen Oberkante)
-    half4 g = inhalt.eval(xy + n * v);
+    if (tiefe < linse) {
+        // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
+        float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
+        float v = (1.0 - sqrt(1.0 - x * x)) * staerke * richtung;
+        // Richtung aus einer runderen Form (Ecke × 1,5) und etwas Anteil zur Mitte, sonst knickt die
+        // Verschiebung an den Diagonalen der Ecken sichtbar ab
+        float2 n = aussen(p, h, min(ecke * 1.5, min(h.x, h.y)));
+        n = normalize(n + 0.3 * p / max(length(p), 1.0));
+        // nach außen abtasten wie der Rand eines Tropfens: Was neben der Fläche liegt, erscheint im Rand
+        // (iPhone-Dock iOS 26.5: der blaue Streifen über dem Dock als helle Linie in dessen Oberkante)
+        d += n * v;
+    }
+    if (d.x == 0.0 && d.y == 0.0) return inhalt.eval(xy);
+    half4 g = inhalt.eval(xy + d);
     if (farbsaum <= 0.0) return g;
-    half4 r = inhalt.eval(xy + n * v * (1.0 + farbsaum));
-    half4 b = inhalt.eval(xy + n * v * (1.0 - farbsaum));
+    half4 r = inhalt.eval(xy + d * (1.0 + farbsaum));
+    half4 b = inhalt.eval(xy + d * (1.0 - farbsaum));
     return half4(r.r, g.g, b.b, g.a);
 }
 """
