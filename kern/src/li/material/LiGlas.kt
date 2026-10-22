@@ -32,12 +32,12 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Größte Breite der Randfase für alle Stufen: 28 dp seit dem Modell „dickes Glas“ (58b4ac27, Olaf 22.10.,
- * physische Vorlagen), vorher 14 dp nach Apples gemessenem Profil. STAERKE_DP gilt nur noch, wenn eine
+ * Größte Breite der Randfase für alle Stufen: 16 dp (58b4ac27, Olaf 22.10.; 0.2.212 mit 28 dp war „klobig“,
+ * davor 14 dp nach Apples gemessenem Profil). STAERKE_DP gilt nur noch, wenn eine
  * feste Stärke verlangt ist; sonst Verschiebung = STAERKE_ZU_FASE × Fase. Auf Dateiebene, weil Enum-Einträge
  * den Companion noch nicht nutzen dürfen.
  */
-private const val LINSE_DP = 28f
+private const val LINSE_DP = 16f
 private const val STAERKE_DP = 8f
 
 // Farbsaum aller Stufen: auf dem Messraster war 0,2 als Regenbogen an der Dock-Unterkante zu deutlich,
@@ -275,17 +275,18 @@ enum class LiGlas(
          * iPhone-Sperrcode: Verschiebung nur in den äußersten 15–18 % des Radius, Mitte klar), höchstens
          * LINSE_DP. Vorher fest 14 dp – am Dock etwa 27 %, doppelt so breit wie bei Apple.
          */
-        const val LINSE_ANTEIL = 0.32f
+        const val LINSE_ANTEIL = 0.13f
 
         /**
-         * Dickes Glas (58b4ac27, Olaf 22.10.: „schwache Nachahmung“, Vorlagen yanko_*): breite Randfase
-         * (32 % der halben kürzeren Seite, höchstens 28 dp; vorher Apples gemessene 17 %/14 dp), Verschiebung
-         * 1,2 × Fase, leichte Lupe in der Mitte (6 %), kräftiges Funkeln auf der Fase. Messschalter
-         * --ef linseanteil, --ef staerkezufase, --ef lupe, --ef funkeln.
+         * Lebendiges, aber dünnes Glas (58b4ac27, Olaf 22.10.): 0.2.211 „schwache Nachahmung“, 0.2.212 mit
+         * Fase 32 %/28 dp und 1,2 × Fase „klobig, dickes Glas“; iPhone-Ordner über dem Gitter: helle Randkante
+         * nur 8–12 % der Kachel, Brechung subtil (Michelle). Jetzt Fase 13 % (höchstens 16 dp), Verschiebung
+         * 0,8 × Fase, Lupe 4 %, Funkeln 0,4 – Ausgangswerte zum Eichen: --ef linseanteil, --ef staerkezufase,
+         * --ef lupe, --ef funkeln.
          */
-        const val STAERKE_ZU_FASE = 1.2f
-        const val LUPE = 0.06f
-        const val FUNKELN = 0.55f
+        const val STAERKE_ZU_FASE = 0.8f
+        const val LUPE = 0.04f
+        const val FUNKELN = 0.4f
 
         @JvmStatic
         @Volatile
@@ -310,7 +311,7 @@ enum class LiGlas(
          * Grau an Ordner und Dock geeicht (Michelle 22.10., 0.2.196); Messschalter --ef flaechenglanz / --ef randglanz.
          */
         const val FLAECHEN_GLANZ = 0.15f
-        const val RAND_GLANZ = 0.3f
+        const val RAND_GLANZ = 0.22f
         private const val RAND_GLANZ_BREITE_DP = 4f
 
         @JvmStatic
