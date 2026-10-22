@@ -397,24 +397,56 @@ enum class LiGlas(
         fun randZeichnen(canvas: Canvas, context: Context, pfad: Path, flaeche: RectF, alpha: Float, dunkel: Boolean) {
             if (flaeche.isEmpty) return
             val seite = if (dunkel) glas.seiteDunkel else glas.seiteHell
-            canvas.save()
-            canvas.clipOutPath(pfad)
-            if ((if (dunkel) glas.randDunkel else glas.randHell) != 0) canvas.drawPath(pfad, rand(context, alpha, dunkel))
+            val farbe = if (dunkel) glas.randDunkel else glas.randHell
+            aussenPfade(context, pfad, flaeche)
+            if (farbe != 0) {
+                randFuellung.color = farbe
+                randFuellung.alpha = (alpha * 255).toInt().coerceIn(0, 255)
+                canvas.drawPath(ringPfad, randFuellung)
+            }
             if (seite != 0) {
                 seitenPaint.color = seite
                 seitenPaint.alpha = (alpha * 255).toInt().coerceIn(0, 255)
-                val x = LiMaterial.dp(context, SEITE_X_DP)
-                val ein = LiMaterial.dp(context, SEITE_SPREAD_DP)
-                val sx = ((flaeche.width() - 2 * ein) / flaeche.width()).coerceAtLeast(0f)
-                val sy = ((flaeche.height() - 2 * ein) / flaeche.height()).coerceAtLeast(0f)
-                for (richtung in intArrayOf(-1, 1)) {
-                    seitenMatrix.setScale(sx, sy, flaeche.centerX(), flaeche.centerY())
-                    seitenMatrix.postTranslate(richtung * x, 0f)
-                    pfad.transform(seitenMatrix, seitenPfad)
-                    canvas.drawPath(seitenPfad, seitenPaint)
-                }
+                canvas.drawPath(seitenAussen, seitenPaint)
             }
-            canvas.restore()
+        }
+
+        // Teile von Rand, Seitenkanten und Schatten außerhalb der Form, fertig als Pfade statt mit
+        // clipOutPath: Ein weicher Pfad-Clip wurde in jedem Bild als Software-Maske gerechnet und
+        // hochgeladen – beim Blättern ein Viertel der RenderThread-Zeit (84c4b547). Neu nur bei neuer Form.
+        private val ringPfad = Path()
+        private val seitenAussen = Path()
+        private val schattenAussen = Path()
+        private val hilfsPfad = Path()
+        private var formSchluessel: FloatArray? = null
+        private val schattenSchluessel = RectF()
+        private val randFuellung = Paint(Paint.ANTI_ALIAS_FLAG).apply { blendMode = BlendMode.MULTIPLY }
+        private val strich = Paint().apply { style = Paint.Style.STROKE }
+
+        private fun aussenPfade(context: Context, pfad: Path, flaeche: RectF) {
+            val schluessel = pfad.approximate(0.5f)
+            if (formSchluessel?.contentEquals(schluessel) == true) return
+            formSchluessel = schluessel
+            schattenSchluessel.setEmpty()
+            // Randlinie: Strich der Breite RAND_DP um den Umriss, davon die Hälfte außen
+            strich.strokeWidth = LiMaterial.dp(context, RAND_DP)
+            strich.getFillPath(pfad, hilfsPfad)
+            ringPfad.reset()
+            ringPfad.op(hilfsPfad, pfad, Path.Op.DIFFERENCE)
+            // Seitenkanten: Fläche 1,25 dp seitlich verschoben, 0,75 dp eingezogen, nur außen
+            seitenAussen.reset()
+            val x = LiMaterial.dp(context, SEITE_X_DP)
+            val ein = LiMaterial.dp(context, SEITE_SPREAD_DP)
+            val sx = ((flaeche.width() - 2 * ein) / flaeche.width()).coerceAtLeast(0f)
+            val sy = ((flaeche.height() - 2 * ein) / flaeche.height()).coerceAtLeast(0f)
+            for (richtung in intArrayOf(-1, 1)) {
+                seitenMatrix.setScale(sx, sy, flaeche.centerX(), flaeche.centerY())
+                seitenMatrix.postTranslate(richtung * x, 0f)
+                pfad.transform(seitenMatrix, seitenPfad)
+                hilfsPfad.reset()
+                hilfsPfad.op(seitenPfad, pfad, Path.Op.DIFFERENCE)
+                seitenAussen.op(hilfsPfad, Path.Op.UNION)
+            }
         }
 
         /**
@@ -443,10 +475,15 @@ enum class LiGlas(
             schattenFlaeche.set(flaeche)
             schattenFlaeche.offset(0f, y)
             schattenFlaeche.inset(-3 * sigma, -3 * sigma)
-            canvas.save()
-            canvas.clipOutPath(pfad)
-            canvas.drawRect(schattenFlaeche, schattenPaint)
-            canvas.restore()
+            aussenPfade(context, pfad, flaeche)
+            if (schattenFlaeche != schattenSchluessel) {
+                schattenSchluessel.set(schattenFlaeche)
+                hilfsPfad.reset()
+                hilfsPfad.addRect(schattenFlaeche, Path.Direction.CW)
+                schattenAussen.reset()
+                schattenAussen.op(hilfsPfad, pfad, Path.Op.DIFFERENCE)
+            }
+            canvas.drawPath(schattenAussen, schattenPaint)
         }
 
         private var fingerX = 0f
