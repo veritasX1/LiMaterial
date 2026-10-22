@@ -32,11 +32,12 @@ import kotlin.math.min
 import kotlin.math.sqrt
 
 /**
- * Randband und größte Randverschiebung des Glases für alle Stufen, mit dem Messmuster am Dock gegen das
- * iPhone geeicht (Michelle 22.10., 0.2.183: Wölbung 0,07, Band 14, Stärke 8). Vorher Kit-Tiefe 30 und
- * geschätzte Stärken 5–10. Auf Dateiebene, weil Enum-Einträge den Companion noch nicht nutzen dürfen.
+ * Größte Breite der Randfase für alle Stufen: 28 dp seit dem Modell „dickes Glas“ (58b4ac27, Olaf 22.10.,
+ * physische Vorlagen), vorher 14 dp nach Apples gemessenem Profil. STAERKE_DP gilt nur noch, wenn eine
+ * feste Stärke verlangt ist; sonst Verschiebung = STAERKE_ZU_FASE × Fase. Auf Dateiebene, weil Enum-Einträge
+ * den Companion noch nicht nutzen dürfen.
  */
-private const val LINSE_DP = 14f
+private const val LINSE_DP = 28f
 private const val STAERKE_DP = 8f
 
 // Farbsaum aller Stufen: auf dem Messraster war 0,2 als Regenbogen an der Dock-Unterkante zu deutlich,
@@ -153,7 +154,6 @@ enum class LiGlas(
         LINSE_DP, STAERKE_DP, FARBSAUM, 1.0f, 0.3f, 0.2f, 0xFFE8E8E8.toInt(), 0xFFA6A6A6.toInt(), 0x28 / 255f, 0x1A / 255f,
         0x14747480, 0x1F767680,
         frostDp = 6f,
-        burnHell = 0xFFE6E6E6.toInt(), burnDunkel = 0xFFE6E6E6.toInt(),
     ),
 
     /**
@@ -275,7 +275,29 @@ enum class LiGlas(
          * iPhone-Sperrcode: Verschiebung nur in den äußersten 15–18 % des Radius, Mitte klar), höchstens
          * LINSE_DP. Vorher fest 14 dp – am Dock etwa 27 %, doppelt so breit wie bei Apple.
          */
-        const val LINSE_ANTEIL = 0.17f
+        const val LINSE_ANTEIL = 0.32f
+
+        /**
+         * Dickes Glas (58b4ac27, Olaf 22.10.: „schwache Nachahmung“, Vorlagen yanko_*): breite Randfase
+         * (32 % der halben kürzeren Seite, höchstens 28 dp; vorher Apples gemessene 17 %/14 dp), Verschiebung
+         * 1,2 × Fase, leichte Lupe in der Mitte (6 %), kräftiges Funkeln auf der Fase. Messschalter
+         * --ef linseanteil, --ef staerkezufase, --ef lupe, --ef funkeln.
+         */
+        const val STAERKE_ZU_FASE = 1.2f
+        const val LUPE = 0.06f
+        const val FUNKELN = 0.55f
+
+        @JvmStatic
+        @Volatile
+        var debugStaerkeZuFase = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugLupe = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugFunkeln = -1f
 
         /** Nur zum Eichen (DEBUG_FOLDER --ef linseanteil): Anteil für alle Stufen, < 0 = [LINSE_ANTEIL]. */
         @JvmStatic
@@ -288,7 +310,7 @@ enum class LiGlas(
          * Grau an Ordner und Dock geeicht (Michelle 22.10., 0.2.196); Messschalter --ef flaechenglanz / --ef randglanz.
          */
         const val FLAECHEN_GLANZ = 0.15f
-        const val RAND_GLANZ = 0.16f
+        const val RAND_GLANZ = 0.3f
         private const val RAND_GLANZ_BREITE_DP = 4f
 
         @JvmStatic
@@ -427,6 +449,13 @@ enum class LiGlas(
          * Setzt [inhalt] als Eingabe der Linse für die Fläche [flaeche] mit Eckenradius [eckePx]
          * (Leinwandkoordinaten) und gibt den Shader für den Pinsel der Fläche zurück.
          */
+        /** Breite der brechenden Randfase in px für eine Fläche mit halber kürzerer Seite [halb]. */
+        private fun fase(context: Context, halb: Float): Float {
+            if (debugLinseDp > 0f) return min(LiMaterial.dp(context, debugLinseDp), halb).coerceAtLeast(1f)
+            val anteil = if (debugLinseAnteil >= 0f) debugLinseAnteil else LINSE_ANTEIL
+            return min(LiMaterial.dp(context, glas.linseDp), halb * anteil).coerceIn(1f, halb.coerceAtLeast(1f))
+        }
+
         /** [scharf]: schärfere Fassung für den Rand (radialer Frost), null = überall [inhalt]. */
         @JvmOverloads
         fun linse(context: Context, inhalt: Shader, flaeche: RectF, eckePx: Float, scharf: Shader? = null): Shader {
@@ -444,14 +473,18 @@ enum class LiGlas(
             // Begrenzt durch die halbe kürzere Seite, nicht durch den Eckenradius: Bis 60c75c8 war das Band
             // auf Ordnersymbol, Widget und Kacheln (kleine Ecke) nur wenige dp breit (Michelle, e5f3627c)
             val halb = min(flaeche.width(), flaeche.height()) / 2f
-            val anteil = if (debugLinseAnteil >= 0f) debugLinseAnteil else LINSE_ANTEIL
-            val band = if (debugLinseDp > 0f) LiMaterial.dp(context, linseDp) else min(LiMaterial.dp(context, linseDp), halb * anteil)
-            linsenShader.setFloatUniform("linse", min(band, halb).coerceAtLeast(1f))
+            val band = fase(context, halb)
+            linsenShader.setFloatUniform("linse", band)
+            linsenShader.setFloatUniform("lupe", if (debugLupe >= 0f) debugLupe else LUPE)
             linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
             val woelbung = if (debugWoelbung >= 0f) debugWoelbung else WOELBUNG
             val groesse = sqrt(LiMaterial.dp(context, WOELBUNG_BEZUG_DP) / halb.coerceAtLeast(1f)).coerceIn(0.4f, 2f)
             linsenShader.setFloatUniform("woelbung", woelbung * groesse)
-            linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, staerkeDp))
+            // Dickes Glas (58b4ac27): Verschiebung im Verhältnis zur Fase, damit der Rand den Inhalt von außen
+            // kräftig staucht wie die physischen Vorlagen; --ef staerke setzt weiter einen festen Wert
+            val staerkePx = if (debugStaerkeDp > 0f) LiMaterial.dp(context, staerkeDp)
+            else band * (if (debugStaerkeZuFase >= 0f) debugStaerkeZuFase else STAERKE_ZU_FASE)
+            linsenShader.setFloatUniform("staerke", staerkePx)
             linsenShader.setFloatUniform("farbsaum", if (debugFarbsaum >= 0f) debugFarbsaum else glas.farbsaum)
             return linsenShader
         }
@@ -615,6 +648,8 @@ enum class LiGlas(
             kantenShader.setFloatUniform("flaechenGlanz", (if (debugFlaechenGlanz >= 0f) debugFlaechenGlanz else FLAECHEN_GLANZ) * sichtbar)
             kantenShader.setFloatUniform("randGlanz", (if (debugRandGlanz >= 0f) debugRandGlanz else RAND_GLANZ) * sichtbar)
             kantenShader.setFloatUniform("randBreite", LiMaterial.dp(context, RAND_GLANZ_BREITE_DP))
+            kantenShader.setFloatUniform("fase", fase(context, min(flaeche.width(), flaeche.height()) / 2f))
+            kantenShader.setFloatUniform("funkeln", (if (debugFunkeln >= 0f) debugFunkeln else FUNKELN) * sichtbar)
             return kantenPaint
         }
 
@@ -683,6 +718,7 @@ uniform float staerke;
 uniform float farbsaum;
 uniform float richtung;
 uniform float woelbung;
+uniform float lupe;
 $FORM_AGSL
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
@@ -691,6 +727,8 @@ half4 main(float2 xy) {
     // quadratisch zunehmend – gerade Linien bauchen zur Mitte (iPhone-Sperrcode über Streifen)
     float2 q = p / max(h, float2(1.0));
     float2 d = -p * woelbung * min(dot(q, q), 1.0);
+    // Lupe: gleichmäßig vergrößert wie ein dicker Glasstein (physische Vorlagen)
+    d -= p * lupe;
     float tiefe = -abstand(p, h, ecke);
     if (tiefe < linse) {
         // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
@@ -748,6 +786,8 @@ uniform float fingerRadius;
 uniform float flaechenGlanz;
 uniform float randGlanz;
 uniform float randBreite;
+uniform float fase;
+uniform float funkeln;
 $FORM_AGSL
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
@@ -766,6 +806,13 @@ half4 main(float2 xy) {
     // Rand-Glanz: der Wölbung folgend, deutlich breiter als die Lichtkante, beidseitig mit Lichtseite
     float rand = 1.0 - smoothstep(0.0, randBreite, tiefe);
     a += randGlanz * rand * rand * (0.45 + 0.55 * max(d, 0.0));
+    // Funkeln: scharfes Glanzlicht auf der gerundeten Fase, wo ihre Neigung zum Licht steht – kräftig auf
+    // der Lichtseite, schwächer gegenüber (yanko_5/8/11)
+    if (funkeln > 0.0 && fase > 1.0) {
+        float f = (tiefe - 0.3 * fase) / (0.13 * fase);
+        float streif = exp(-f * f);
+        a += funkeln * streif * (pow(max(d, 0.0), 3.0) + 0.35 * pow(max(-d, 0.0), 3.0));
+    }
     // Kit: zwei innere Schatten (y +40 und −40) addieren ihre Helligkeit
     a += glanz * (innen(p, h, glanzVersatz, glanzVersatz, glanzWeich) + innen(p, h, -glanzVersatz, glanzVersatz, glanzWeich));
     // Kit-Dock: feiner Glanz, Spread 0 – ein Saum von 1,25 oben und unten innen
