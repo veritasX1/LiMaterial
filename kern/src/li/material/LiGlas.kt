@@ -46,8 +46,8 @@ import kotlin.math.sqrt
 enum class LiGlas(
     /**
      * Breite des brechenden Rands in dp: Kit-„Tiefe“ (refractionRadius) 30 bei allen Varianten
-     * (Michelle 21.10., vorher 8–16 geschätzt); begrenzt durch den Eckenradius – eine Kapsel bricht
-     * ganz, nicht nur am Rand.
+     * (Michelle 21.10., vorher 8–16 geschätzt); begrenzt durch die halbe kürzere Seite – eine Kapsel
+     * oder ein Ordnersymbol bricht ganz, nicht nur am Rand.
      */
     val linseDp: Float,
     /** Größte Verschiebung am äußersten Rand in dp. */
@@ -233,6 +233,14 @@ enum class LiGlas(
         @Volatile
         var debugStaerkeDp = 0f
 
+        /**
+         * Nur zum Vergleichen (DEBUG_FOLDER --ez innen true): Linse tastet wie bis LiMaterial 60c75c8 nach
+         * innen ab (Lupe) statt nach außen (iPhone, e5f3627c).
+         */
+        @JvmStatic
+        @Volatile
+        var debugInnen = false
+
         /** Nur zum Messen und Vergleichen: Glas aus, Flächen wie vor 5bcd0bf6. */
         @JvmStatic
         @Volatile
@@ -329,7 +337,11 @@ enum class LiGlas(
             linsenShader.setFloatUniform("ecke", ecke)
             val linseDp = if (debugLinseDp > 0f) debugLinseDp else glas.linseDp
             val staerkeDp = if (debugStaerkeDp > 0f) debugStaerkeDp else glas.staerkeDp
-            linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, linseDp), ecke.coerceAtLeast(1f)))
+            // Begrenzt durch die halbe kürzere Seite, nicht durch den Eckenradius: Bis 60c75c8 war das Band
+            // auf Ordnersymbol, Widget und Kacheln (kleine Ecke) nur wenige dp breit (Michelle, e5f3627c)
+            val halb = min(flaeche.width(), flaeche.height()) / 2f
+            linsenShader.setFloatUniform("linse", min(LiMaterial.dp(context, linseDp), halb).coerceAtLeast(1f))
+            linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
             linsenShader.setFloatUniform("staerke", LiMaterial.dp(context, staerkeDp))
             linsenShader.setFloatUniform("farbsaum", glas.farbsaum)
             return linsenShader
@@ -507,6 +519,7 @@ uniform shader inhalt;
 uniform float linse;
 uniform float staerke;
 uniform float farbsaum;
+uniform float richtung;
 $FORM_AGSL
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
@@ -515,13 +528,17 @@ half4 main(float2 xy) {
     if (tiefe >= linse) return inhalt.eval(xy);
     // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
     float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
-    float v = (1.0 - sqrt(1.0 - x * x)) * staerke;
-    // nach innen abtasten wie eine Sammellinse
-    float2 n = aussen(p, h, ecke);
-    half4 g = inhalt.eval(xy - n * v);
+    float v = (1.0 - sqrt(1.0 - x * x)) * staerke * richtung;
+    // Richtung aus einer runderen Form (Ecke × 1,5) und etwas Anteil zur Mitte, sonst knickt die
+    // Verschiebung an den Diagonalen der Ecken sichtbar ab
+    float2 n = aussen(p, h, min(ecke * 1.5, min(h.x, h.y)));
+    n = normalize(n + 0.3 * p / max(length(p), 1.0));
+    // nach außen abtasten wie der Rand eines Tropfens: Was neben der Fläche liegt, erscheint im Rand
+    // (iPhone-Dock iOS 26.5: der blaue Streifen über dem Dock als helle Linie in dessen Oberkante)
+    half4 g = inhalt.eval(xy + n * v);
     if (farbsaum <= 0.0) return g;
-    half4 r = inhalt.eval(xy - n * v * (1.0 + farbsaum));
-    half4 b = inhalt.eval(xy - n * v * (1.0 - farbsaum));
+    half4 r = inhalt.eval(xy + n * v * (1.0 + farbsaum));
+    half4 b = inhalt.eval(xy + n * v * (1.0 - farbsaum));
     return half4(r.r, g.g, b.b, g.a);
 }
 """
