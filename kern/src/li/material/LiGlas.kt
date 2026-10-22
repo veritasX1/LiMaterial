@@ -321,6 +321,14 @@ enum class LiGlas(
         @Volatile
         var debugRadial = -1f
 
+        /**
+         * Drehung der Lichtachse in Bogenmaß (9030f59b, Olaf: Glanz soll der Neigung des Geräts dezent
+         * folgen). Setzt der Aufrufer aus dem Lagesensor; 0 = feste Lichtachse.
+         */
+        @JvmStatic
+        @Volatile
+        var lichtDrehung = 0f
+
         /** Nur zum Eichen (DEBUG_FOLDER --ef farbsaum): Farbsaum für alle Stufen, < 0 = Stufe. */
         @JvmStatic
         @Volatile
@@ -585,11 +593,12 @@ enum class LiGlas(
             kantenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             kantenShader.setFloatUniform("ecke", ecke)
             kantenShader.setFloatUniform("breite", LiMaterial.dp(context, glas.kanteDp))
-            if (seitlich) {
-                kantenShader.setFloatUniform("licht", LICHT_SEITE_X / LICHT_SEITE_LAENGE, LICHT_SEITE_Y / LICHT_SEITE_LAENGE)
-            } else {
-                kantenShader.setFloatUniform("licht", LICHT_X / LICHT_LAENGE, LICHT_Y / LICHT_LAENGE)
-            }
+            // Lichtachse, um [lichtDrehung] gedreht (Neigung des Geräts, 9030f59b)
+            val lx = if (seitlich) LICHT_SEITE_X / LICHT_SEITE_LAENGE else LICHT_X / LICHT_LAENGE
+            val ly = if (seitlich) LICHT_SEITE_Y / LICHT_SEITE_LAENGE else LICHT_Y / LICHT_LAENGE
+            val c = kotlin.math.cos(lichtDrehung)
+            val sn = kotlin.math.sin(lichtDrehung)
+            kantenShader.setFloatUniform("licht", lx * c - ly * sn, lx * sn + ly * c)
             kantenShader.setFloatUniform("staerke", staerke)
             kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * sichtbar)
             kantenShader.setFloatUniform("glanzVersatz", LiMaterial.dp(context, GLANZ_VERSATZ_DP))
