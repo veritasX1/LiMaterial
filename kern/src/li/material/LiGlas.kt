@@ -279,6 +279,23 @@ enum class LiGlas(
         @Volatile
         var debugLinseAnteil = -1f
 
+        /**
+         * Flächen- und Rand-Glanz (e5f3627c, Michelle 22.10. am gezoomten iPhone-Ordner: breiter Schimmer
+         * über die Fläche und ein der Rundung folgender Glanz, breiter als die Lichtkante). Erstwerte,
+         * dezent; Messschalter --ef flaechenglanz / --ef randglanz.
+         */
+        const val FLAECHEN_GLANZ = 0.08f
+        const val RAND_GLANZ = 0.14f
+        private const val RAND_GLANZ_BREITE_DP = 4f
+
+        @JvmStatic
+        @Volatile
+        var debugFlaechenGlanz = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugRandGlanz = -1f
+
         /** Nur zum Eichen (DEBUG_FOLDER --ef farbsaum): Farbsaum für alle Stufen, < 0 = Stufe. */
         @JvmStatic
         @Volatile
@@ -546,6 +563,9 @@ enum class LiGlas(
                 fingerStaerke * (if (dunkel) FINGER_DUNKEL else FINGER_HELL) * sichtbar,
             )
             kantenShader.setFloatUniform("fingerRadius", LiMaterial.dp(context, FINGER_RADIUS_DP))
+            kantenShader.setFloatUniform("flaechenGlanz", (if (debugFlaechenGlanz >= 0f) debugFlaechenGlanz else FLAECHEN_GLANZ) * sichtbar)
+            kantenShader.setFloatUniform("randGlanz", (if (debugRandGlanz >= 0f) debugRandGlanz else RAND_GLANZ) * sichtbar)
+            kantenShader.setFloatUniform("randBreite", LiMaterial.dp(context, RAND_GLANZ_BREITE_DP))
             return kantenPaint
         }
 
@@ -672,6 +692,9 @@ uniform float feinWeich;
 uniform float2 finger;
 uniform float fingerStaerke;
 uniform float fingerRadius;
+uniform float flaechenGlanz;
+uniform float randGlanz;
+uniform float randBreite;
 $FORM_AGSL
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
@@ -681,6 +704,15 @@ half4 main(float2 xy) {
     // hell, wo der Rand zum Licht zeigt, schwächer gegenüber (Gegenlicht), dazwischen kaum
     float d = dot(aussen(p, h, ecke), licht);
     float a = band * staerke * (d > 0.0 ? pow(d, 1.5) : 0.45 * pow(-d, 1.5));
+    // Flächen-Glanz (e5f3627c, iPhone-Ordner): breiter Schimmer über die gewölbte Fläche, zu den Seiten
+    // hin stärker, auf der Lichtseite kräftiger – wie Licht, das über das Glas streift
+    float2 q = p / max(h, float2(1.0));
+    float r = min(length(q), 1.0);
+    float zumLicht = r > 0.0 ? max(dot(q / max(length(q), 0.001), licht), 0.0) : 0.0;
+    a += flaechenGlanz * r * r * (0.5 + 0.5 * zumLicht);
+    // Rand-Glanz: der Wölbung folgend, deutlich breiter als die Lichtkante, beidseitig mit Lichtseite
+    float rand = 1.0 - smoothstep(0.0, randBreite, tiefe);
+    a += randGlanz * rand * rand * (0.45 + 0.55 * max(d, 0.0));
     // Kit: zwei innere Schatten (y +40 und −40) addieren ihre Helligkeit
     a += glanz * (innen(p, h, glanzVersatz, glanzVersatz, glanzWeich) + innen(p, h, -glanzVersatz, glanzVersatz, glanzWeich));
     // Kit-Dock: feiner Glanz, Spread 0 – ein Saum von 1,25 oben und unten innen
