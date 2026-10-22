@@ -348,6 +348,8 @@ enum class LiGlas(
         /** Licht von oben links wie bei iOS (Richtung zur Lichtquelle, Bildschirmkoordinaten). */
         private const val LICHT_X = -0.45f
         private const val LICHT_Y = -0.89f
+        private const val LICHT_SEITE_X = -0.97f
+        private const val LICHT_SEITE_Y = -0.24f
     }
 
     /**
@@ -541,7 +543,12 @@ enum class LiGlas(
         }
 
         /** Innenglanz und Lichtkante für [flaeche]; [alpha] wie die Fläche (0–1). Pinsel ist [kantenPaint]. */
-        fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean): Paint {
+        /**
+         * [seitlich]: Licht von der Seite statt von oben links – Glanz an den senkrechten Kanten wie die
+         * Kategorie-Kacheln der App-Mediathek am iPhone (Michelle 22.10.).
+         */
+        @JvmOverloads
+        fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean, seitlich: Boolean = false): Paint {
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             // Leere Fläche (z. B. Suchkapsel bei Fortschritt 0): nichts zeichnen (Jean-Marie B4)
             val sichtbar = if (flaeche.isEmpty) 0f else alpha
@@ -549,7 +556,11 @@ enum class LiGlas(
             kantenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             kantenShader.setFloatUniform("ecke", ecke)
             kantenShader.setFloatUniform("breite", LiMaterial.dp(context, glas.kanteDp))
-            kantenShader.setFloatUniform("licht", LICHT_X / LICHT_LAENGE, LICHT_Y / LICHT_LAENGE)
+            if (seitlich) {
+                kantenShader.setFloatUniform("licht", LICHT_SEITE_X / LICHT_SEITE_LAENGE, LICHT_SEITE_Y / LICHT_SEITE_LAENGE)
+            } else {
+                kantenShader.setFloatUniform("licht", LICHT_X / LICHT_LAENGE, LICHT_Y / LICHT_LAENGE)
+            }
             kantenShader.setFloatUniform("staerke", staerke)
             kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * sichtbar)
             kantenShader.setFloatUniform("glanzVersatz", LiMaterial.dp(context, GLANZ_VERSATZ_DP))
@@ -593,6 +604,7 @@ enum class LiGlas(
 
         private companion object {
             val LICHT_LAENGE = sqrt(LICHT_X * LICHT_X + LICHT_Y * LICHT_Y)
+            val LICHT_SEITE_LAENGE = sqrt(LICHT_SEITE_X * LICHT_SEITE_X + LICHT_SEITE_Y * LICHT_SEITE_Y)
         }
     }
 }
