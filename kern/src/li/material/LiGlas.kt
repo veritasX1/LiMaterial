@@ -226,9 +226,12 @@ enum class LiGlas(
 
     /** Füllung als Schichten (großes Glas mit Mischmodi, sonst die einfache [fuellung]); null = keine. */
     fun schichten(dunkel: Boolean): LiMaterial.Rezept? {
-        (if (dunkel) schichtenDunkel else schichtenHell)?.let { return it }
+        val faktor = if (debugFuellung >= 0f) debugFuellung else FUELLUNG_FAKTOR
+        (if (dunkel) schichtenDunkel else schichtenHell)?.let { it.alphaFaktor = faktor; return it }
         val farbe = fuellung(dunkel)
-        return if (farbe == 0) null else if (dunkel) einfachDunkel else einfachHell
+        val rezept = if (farbe == 0) null else if (dunkel) einfachDunkel else einfachHell
+        rezept?.alphaFaktor = faktor
+        return rezept
     }
 
     private val einfachHell by lazy { LiMaterial.Rezept(1f, LiMaterial.Schicht(fuellungHell)) }
@@ -295,6 +298,27 @@ enum class LiGlas(
         @JvmStatic
         @Volatile
         var debugRandGlanz = -1f
+
+        /**
+         * Deckkraft der Glas-Füllung (be035c82, Olaf 22.10.: Dock „zu milchig“; physisches Glas ist klar,
+         * der Charakter kommt aus Brechung und Glanz). 1 = Kit; Messschalter --ef fuellung.
+         */
+        const val FUELLUNG_FAKTOR = 1f
+
+        @JvmStatic
+        @Volatile
+        var debugFuellung = -1f
+
+        /**
+         * Radialer Frost (be035c82, Michelle am iPhone-Widget über dem Gitter: Mitte am unschärfsten, Rand
+         * am schärfsten): 0 = überall die Fassung der Stufe, 1 = am Rand ganz die schärfste Fassung.
+         * Messschalter --ef radial.
+         */
+        const val RADIAL = 0.6f
+
+        @JvmStatic
+        @Volatile
+        var debugRadial = -1f
 
         /** Nur zum Eichen (DEBUG_FOLDER --ef farbsaum): Farbsaum für alle Stufen, < 0 = Stufe. */
         @JvmStatic
@@ -394,11 +418,15 @@ enum class LiGlas(
          * Setzt [inhalt] als Eingabe der Linse für die Fläche [flaeche] mit Eckenradius [eckePx]
          * (Leinwandkoordinaten) und gibt den Shader für den Pinsel der Fläche zurück.
          */
-        fun linse(context: Context, inhalt: Shader, flaeche: RectF, eckePx: Float): Shader {
+        /** [scharf]: schärfere Fassung für den Rand (radialer Frost), null = überall [inhalt]. */
+        @JvmOverloads
+        fun linse(context: Context, inhalt: Shader, flaeche: RectF, eckePx: Float, scharf: Shader? = null): Shader {
             // Jedes Mal: setInputShader übernimmt die native Fassung des Kinds samt lokaler Matrix
             // zum Zeitpunkt des Aufrufs; ein späteres setLocalMatrix erreicht die Linse sonst nicht
             // (Jean-Marie B1, RuntimeShader.java SDK 37) – der Ausschnitt wanderte nicht mit
             linsenShader.setInputShader("inhalt", inhalt)
+            linsenShader.setInputShader("scharf", scharf ?: inhalt)
+            linsenShader.setFloatUniform("radial", if (scharf == null) 0f else if (debugRadial >= 0f) debugRadial else RADIAL)
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             linsenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             linsenShader.setFloatUniform("ecke", ecke)
@@ -638,6 +666,8 @@ float innen(float2 p, float2 h, float dy, float spread, float weich) {
 
 private val LINSE_AGSL = """
 uniform shader inhalt;
+uniform shader scharf;
+uniform float radial;
 uniform float linse;
 uniform float staerke;
 uniform float farbsaum;
@@ -664,11 +694,12 @@ half4 main(float2 xy) {
         // (iPhone-Dock iOS 26.5: der blaue Streifen über dem Dock als helle Linie in dessen Oberkante)
         d += n * v;
     }
-    if (d.x == 0.0 && d.y == 0.0) return inhalt.eval(xy);
-    half4 g = inhalt.eval(xy + d);
-    if (farbsaum <= 0.0) return g;
-    half4 r = inhalt.eval(xy + d * (1.0 + farbsaum));
-    half4 b = inhalt.eval(xy + d * (1.0 - farbsaum));
+    // Radialer Frost: zur Mitte die Fassung der Stufe, zum Rand die schärfere
+    float w = 1.0 - radial * min(dot(q, q), 1.0);
+    half4 g = mix(scharf.eval(xy + d), inhalt.eval(xy + d), w);
+    if (farbsaum <= 0.0 || (d.x == 0.0 && d.y == 0.0)) return g;
+    half4 r = mix(scharf.eval(xy + d * (1.0 + farbsaum)), inhalt.eval(xy + d * (1.0 + farbsaum)), w);
+    half4 b = mix(scharf.eval(xy + d * (1.0 - farbsaum)), inhalt.eval(xy + d * (1.0 - farbsaum)), w);
     return half4(r.r, g.g, b.b, g.a);
 }
 """

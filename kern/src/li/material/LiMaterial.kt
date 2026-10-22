@@ -136,6 +136,11 @@ enum class LiMaterial(
     class Rezept(val saettigung: Float, vararg schichten: Schicht, val helligkeit: Float = 1f) {
         val schichten: List<Schicht> = schichten.toList()
 
+        /** Faktor auf die Deckkraft aller Schichten (Glas-Füllung, LiGlas.FUELLUNG_FAKTOR). */
+        @JvmField
+        @Volatile
+        var alphaFaktor = 1f
+
         /**
          * Zeichnet die Schichten in [path] über den schon gezeichneten Hintergrund, mit der
          * Deckkraft [alpha] (0–1). [paint] wird dafür verändert, ohne Zuteilung (für onDraw).
@@ -143,7 +148,7 @@ enum class LiMaterial(
         fun zeichnen(canvas: Canvas, path: Path, paint: Paint, alpha: Float = 1f) {
             for (schicht in schichten) {
                 paint.color = schicht.farbe
-                paint.alpha = (((schicht.farbe ushr 24) * alpha).roundToInt()).coerceIn(0, 255)
+                paint.alpha = (((schicht.farbe ushr 24) * alpha * alphaFaktor).roundToInt()).coerceIn(0, 255)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     paint.blendMode = when (schicht.mischung) {
                         Mischung.NORMAL -> null
