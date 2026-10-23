@@ -167,15 +167,15 @@ enum class LiGlas(
      */
     GETOENT(
         LINSE_DP, STAERKE_DP, FARBSAUM, 1.0f, 0.3f, 0.2f, 0, 0, 0f, 0f,
+        // Olaf 23.10. (e2145c70): „eher eingefärbtes glas … die selben effekte haben wie alle anderen buttons aber mit seiner
+        // blauen farbe“ – Systemblau 65 % über dem Glas statt Weiß 94 % + volles Blau (Kit „Prominent“, deckend flach)
         schichtenHell = LiMaterial.Rezept(
             1f,
-            LiMaterial.Schicht(0xF0FFFFFF.toInt()),
-            LiMaterial.Schicht(0xFF0088FF.toInt(), mischung = LiMaterial.Mischung.ABDUNKELN),
+            LiMaterial.Schicht(0xA60088FF.toInt()),
         ),
         schichtenDunkel = LiMaterial.Rezept(
             1f,
-            LiMaterial.Schicht(0xF0FFFFFF.toInt()),
-            LiMaterial.Schicht(0xFF0091FF.toInt(), mischung = LiMaterial.Mischung.ABDUNKELN),
+            LiMaterial.Schicht(0xA60091FF.toInt()),
         ),
         seiteHell = 0xFFE6E6E6.toInt(), seiteDunkel = 0xFFE6E6E6.toInt(),
         schattenHell = 0.02f, schattenDunkel = 0.04f, schattenRadiusDp = 15f,
