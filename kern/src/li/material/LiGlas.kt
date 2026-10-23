@@ -571,12 +571,13 @@ enum class LiGlas(
         /**
          * Kyants Optik statt der Kit-Eichung (Olaf 23.10. in der Vergleichs-App: „sieht gleich aus, bringt es nach
          * lilaunch“): Brechung, Glanz und Schatten aus [LiGlasKyant], Unschärfe und Sättigung aus [kyantWerte];
-         * Randlinie, Seitenkanten, BURN-Band und Fingerlicht entfallen (Kyant hat sie nicht). Ab Werk an;
-         * Messschalter DEBUG_FOLDER --ez kyant false für den Vergleich mit der Kit-Eichung.
+         * Randlinie, Seitenkanten, BURN-Band und Fingerlicht entfallen (Kyant hat sie nicht). Ab Werk AUS, bis Olaf
+         * es abnimmt (0.2.247 ✘, Olaf: „der frost is jetzt gerade extrem“ – Kyants Katalog-Unschärfe); Messschalter
+         * DEBUG_FOLDER --ez kyant true.
          */
         @JvmStatic
         @Volatile
-        var kyant = true
+        var kyant = false
 
         /** Innenglanz laut Kit, in pt = dp: Versatz 40, Spread −40 (Loch größer), Weichheit 10. */
         private const val GLANZ_VERSATZ_DP = 40f
