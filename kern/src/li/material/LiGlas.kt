@@ -359,6 +359,27 @@ enum class LiGlas(
         @Volatile
         var debugBandPt = -1f
 
+        /**
+         * Gegen Rand-Artefakte der Linsenkurve (Michelle 0.2.227: im äußersten Band, t < 2 pt bei
+         * Versatz 30–60 pt, haarfeine Linien mit orange/blauen Säumen – die steile Kurve tastet die
+         * σ-1-Fassung zu grob ab). Alle ab Werk aus, bis gegen das iPhone geeicht:
+         * [debugBandFrost] (--ef bandfrost): zusätzliche Unschärfe im Band = Faktor × Versatz
+         * (Vorschlag 0,1 → σ ≈ 1 + 0,1·Versatz), Ring aus 8 Abtastungen um den Punkt;
+         * [debugBandFlach] (--ef bandflach, pt): Kurve unterhalb dieser Tiefe flach (Versatz wie bei ihr);
+         * [debugSaumAus] (--ef saumaus, pt): Farbsaum zur Kante hin bis zu dieser Tiefe ausblenden.
+         */
+        @JvmStatic
+        @Volatile
+        var debugBandFrost = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugBandFlach = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugSaumAus = -1f
+
         @JvmStatic
         fun linsenkurve(): Boolean = if (debugLinsenkurve >= 0f) debugLinsenkurve > 0f else LINSENKURVE
 
@@ -636,6 +657,9 @@ enum class LiGlas(
             linsenShader.setFloatUniform("kurvePt", LINSENKURVE_PT)
             // pt der Tabelle → px: Band in px je 11,6 pt, damit --ef bandpt die ganze Kurve mitnimmt
             linsenShader.setFloatUniform("kurveSkala", kurveBand / LINSENKURVE_BAND_PT)
+            linsenShader.setFloatUniform("bandFrost", debugBandFrost.coerceAtLeast(0f))
+            linsenShader.setFloatUniform("bandFlach", debugBandFlach.coerceAtLeast(0f))
+            linsenShader.setFloatUniform("saumAus", debugSaumAus.coerceAtLeast(0f))
             val lupe = if (debugLupe >= 0f) debugLupe else if (kurve) 0f else LUPE
             linsenShader.setFloatUniform("lupe", lupe)
             linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
@@ -931,6 +955,9 @@ uniform float randExpo;
 uniform float kurve;
 uniform float kurvePt[13];
 uniform float kurveSkala;
+uniform float bandFrost;
+uniform float bandFlach;
+uniform float saumAus;
 $FORM_AGSL
 // Versatz der Blender-Kurve in pt bei Tiefe [t] pt: Stützstellen 0, 1, … 11, 11,6, linear dazwischen
 float kurveBei(float t) {
@@ -941,6 +968,22 @@ float kurveBei(float t) {
         if (t >= a && t < b) v = mix(kurvePt[i], kurvePt[i + 1], (t - a) / (b - a));
     }
     return v;
+}
+// Fassung an [pos], zum Rand hin die schärfere ([w] = Anteil der Stufe)
+half4 abtasten(float2 pos, float w) {
+    half4 c = inhalt.eval(pos);
+    if (radial > 0.0) c = mix(scharf.eval(pos), c, w);
+    return c;
+}
+// Zusätzlich weich um [s] px: Mitte und Ring aus 8 Abtastungen (Rand-Frost der Linsenkurve)
+half4 weich(float2 pos, float w, float s) {
+    if (s < 0.5) return abtasten(pos, w);
+    half4 c = abtasten(pos, w) * 0.2;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785398;
+        c += abtasten(pos + float2(cos(a), sin(a)) * s * 1.2, w) * 0.1;
+    }
+    return c;
 }
 // sRGB ↔ CIE-Lab (D65) für das Glanzlicht, nach liquid-glass-studio lib/color.glsl
 float zuLinear(float a) { return a > 0.04045 ? pow((a + 0.055) / 1.055, 2.4) : a / 12.92; }
@@ -994,12 +1037,17 @@ half4 main(float2 xy) {
     // Randanteil getrennt: nur er bekommt den Farbsaum (Wölbung und Lupe wirken auf der ganzen Fläche,
     // ein Saum daraus wäre Regenbogen-Rauschen überall; Dispersion nur im Randband wie liquid-glass-studio)
     float2 rand = float2(0.0);
+    float saum = farbsaum;
+    float frost = 0.0;
     if (kurve > 0.0 && tiefe < linse) {
         // Blender-Platte: nach innen entlang der Normale; Normale aus einer Form mit Ecke ≥ Band, damit
         // sie im Band stetig bleibt – in den Ecken entstehen so die runden Lippen
         float2 n = aussen(p, h, min(max(ecke, linse), min(h.x, h.y)));
-        rand = -n * kurveBei(max(tiefe, 0.0) / kurveSkala) * kurveSkala;
+        float t = max(max(tiefe, 0.0) / kurveSkala, bandFlach);
+        rand = -n * kurveBei(t) * kurveSkala;
         d += rand;
+        if (saumAus > 0.0) saum *= smoothstep(0.0, saumAus, t);
+        frost = bandFrost * length(rand);
     } else if (tiefe < linse) {
         // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
         float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
@@ -1023,17 +1071,10 @@ half4 main(float2 xy) {
     }
     // Radialer Frost: zur Mitte die Fassung der Stufe, zum Rand die schärfere
     float w = 1.0 - radial * min(dot(q, q), 1.0);
-    half4 g = inhalt.eval(xy + d);
-    if (radial > 0.0) g = mix(scharf.eval(xy + d), g, w);
-    if (farbsaum <= 0.0 || (rand.x == 0.0 && rand.y == 0.0)) return glanzlichtAuf(g, p, h, tiefe);
-    float2 dr = d + rand * farbsaum;
-    float2 db = d - rand * farbsaum;
-    half4 r = inhalt.eval(xy + dr);
-    half4 b = inhalt.eval(xy + db);
-    if (radial > 0.0) {
-        r = mix(scharf.eval(xy + dr), r, w);
-        b = mix(scharf.eval(xy + db), b, w);
-    }
+    half4 g = weich(xy + d, w, frost);
+    if (saum <= 0.0 || (rand.x == 0.0 && rand.y == 0.0)) return glanzlichtAuf(g, p, h, tiefe);
+    half4 r = weich(xy + d + rand * saum, w, frost);
+    half4 b = weich(xy + d - rand * saum, w, frost);
     return glanzlichtAuf(half4(r.r, g.g, b.b, g.a), p, h, tiefe);
 }
 """
