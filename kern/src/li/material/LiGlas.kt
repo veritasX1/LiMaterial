@@ -240,6 +240,15 @@ enum class LiGlas(
     private val einfachHell by lazy { LiMaterial.Rezept(1f, LiMaterial.Schicht(fuellungHell)) }
     private val einfachDunkel by lazy { LiMaterial.Rezept(1f, LiMaterial.Schicht(fuellungDunkel)) }
 
+    /**
+     * Kyants Werte für diese Stufe: Knöpfe und klares Glas wie Kyants Knöpfe, alle größeren Flächen (Dock wie
+     * Kyants Tableiste, Ordner, Menüs, Widgets) wie Kyants große Flächen – hell mit stärkerer Unschärfe.
+     */
+    fun kyantWerte(dunkel: Boolean): LiGlasKyant.Werte = when (this) {
+        KLEIN, CLEAR -> LiGlasKyant.KLEIN
+        else -> if (dunkel) LiGlasKyant.GROSS_DUNKEL else LiGlasKyant.GROSS_HELL
+    }
+
     companion object {
         /** Nur zum Messen (DEBUG_FOLDER --ef linse/--ef staerke): Linsenbreite/-stärke in dp für alle Stufen, 0 = Stufe. */
         @JvmStatic
@@ -552,6 +561,16 @@ enum class LiGlas(
         @JvmStatic
         fun moeglich(): Boolean = !aus && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
+        /**
+         * Kyants Optik statt der Kit-Eichung (Olaf 23.10. in der Vergleichs-App: „sieht gleich aus, bringt es nach
+         * lilaunch“): Brechung, Glanz und Schatten aus [LiGlasKyant], Unschärfe und Sättigung aus [kyantWerte];
+         * Randlinie, Seitenkanten, BURN-Band und Fingerlicht entfallen (Kyant hat sie nicht). Ab Werk an;
+         * Messschalter DEBUG_FOLDER --ez kyant false für den Vergleich mit der Kit-Eichung.
+         */
+        @JvmStatic
+        @Volatile
+        var kyant = true
+
         /** Innenglanz laut Kit, in pt = dp: Versatz 40, Spread −40 (Loch größer), Weichheit 10. */
         private const val GLANZ_VERSATZ_DP = 40f
         private const val GLANZ_WEICH_DP = 10f
@@ -652,6 +671,9 @@ enum class LiGlas(
             scharf: Shader? = null,
             einfach: Boolean = false,
         ): Shader {
+            // Kyant: Brechung allein (Sättigung im Farbfilter, Unschärfe in der Fassung); hell/dunkel ändert nur die
+            // Unschärfe, nicht die Linse
+            if (kyant) return kyant(context).brechungsShader(inhalt, flaeche, eckePx, glas.kyantWerte(true))
             // Jedes Mal: setInputShader übernimmt die native Fassung des Kinds samt lokaler Matrix
             // zum Zeitpunkt des Aufrufs; ein späteres setLocalMatrix erreicht die Linse sonst nicht
             // (Jean-Marie B1, RuntimeShader.java SDK 37) – der Ausschnitt wanderte nicht mit
@@ -798,10 +820,12 @@ enum class LiGlas(
             alpha: Float,
             dunkel: Boolean,
         ) {
-            val deckkraft = (if (dunkel) glas.schattenDunkel else glas.schattenHell) * alpha
+            // Kyant: Schatten 24 dp (σ wie Skia), Versatz radius/6, Schwarz 10 %
+            val k = if (kyant) glas.kyantWerte(dunkel) else null
+            val deckkraft = (if (k != null) k.schattenAlpha else if (dunkel) glas.schattenDunkel else glas.schattenHell) * alpha
             if (deckkraft <= 0f || flaeche.isEmpty || !canvas.isHardwareAccelerated) return
-            val sigma = LiMaterial.dp(context, glas.schattenRadiusDp) / 2f
-            val y = LiMaterial.dp(context, SCHATTEN_Y_DP)
+            val sigma = if (k != null) kyant(context).schattenSigmaPx(k) else LiMaterial.dp(context, glas.schattenRadiusDp) / 2f
+            val y = if (k != null) kyant(context).schattenYPx(k) else LiMaterial.dp(context, SCHATTEN_Y_DP)
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             schattenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top + y, flaeche.right, flaeche.bottom + y)
             schattenShader.setFloatUniform("ecke", ecke)
@@ -821,6 +845,11 @@ enum class LiGlas(
             }
             canvas.drawPath(schattenAussen, schattenPaint)
         }
+
+        private var kyantPinsel: LiGlasKyant? = null
+
+        private fun kyant(context: Context): LiGlasKyant =
+            kyantPinsel ?: LiGlasKyant(context.resources.displayMetrics.density).also { kyantPinsel = it }
 
         private var fingerX = 0f
         private var fingerY = 0f
@@ -843,6 +872,10 @@ enum class LiGlas(
          */
         @JvmOverloads
         fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean, seitlich: Boolean = false): Paint {
+            if (kyant) {
+                val sichtbar = if (flaeche.isEmpty) 0f else alpha
+                return kyant(context).glanzPaint(flaeche, eckePx, glas.kyantWerte(dunkel), sichtbar, lichtDrehung)
+            }
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             // Leere Fläche (z. B. Suchkapsel bei Fortschritt 0): nichts zeichnen (Jean-Marie B4)
             val sichtbar = if (flaeche.isEmpty) 0f else alpha
@@ -894,7 +927,7 @@ enum class LiGlas(
          */
         fun burn(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean): Paint? {
             val farbe = if (dunkel) glas.burnDunkel else glas.burnHell
-            if (farbe == 0 || flaeche.isEmpty || alpha <= 0f) return null
+            if (kyant || farbe == 0 || flaeche.isEmpty || alpha <= 0f) return null
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             burnShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             burnShader.setFloatUniform("ecke", ecke)

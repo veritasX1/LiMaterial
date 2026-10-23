@@ -31,6 +31,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
+import android.graphics.RectF
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.graphics.Shader
@@ -175,7 +176,77 @@ class LiGlasKyant(private val dichte: Float) {
         canvas.restoreToCount(n)
     }
 
+    // Leinwand-Fassungen für Views (LiLaunch: Paint-Shader auf der vorab unscharfen Tapete, ohne eigene Ebene)
+    private val linseFlaeche by lazy { if (Build.VERSION.SDK_INT >= 33) RuntimeShader(BRECHUNG_FLAECHE) else null }
+    private val glanzFlaeche by lazy { if (Build.VERSION.SDK_INT >= 33) RuntimeShader(GLANZ_FLAECHE) else null }
+    private val glanzFlaechePinsel by lazy {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            if (Build.VERSION.SDK_INT >= 29) blendMode = android.graphics.BlendMode.PLUS
+            if (Build.VERSION.SDK_INT >= 33) shader = glanzFlaeche
+        }
+    }
+
+    /**
+     * Kyants Brechung als Paint-Shader um [flaeche] (Leinwandkoordinaten): [inhalt] wird wie im RenderEffect
+     * verschoben abgetastet. Sättigung und Unschärfe bringt der Aufrufer mit (Farbfilter, vorab unscharfe Fassung
+     * mit σ nach [frostSigmaDp]). Mit [Werte.brechHoeheDp] ≤ 0: [inhalt] unverändert.
+     */
+    @RequiresApi(33)
+    fun brechungsShader(inhalt: Shader, flaeche: RectF, ecke: Float, w: Werte): Shader {
+        if (w.brechHoeheDp <= 0f || w.brechWegDp <= 0f) return inhalt
+        val s = linseFlaeche!!
+        val r = min(ecke, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
+        // Jedes Mal setzen: setInputShader übernimmt die lokale Matrix des Kinds zum Zeitpunkt des Aufrufs
+        s.setInputShader("content", inhalt)
+        s.setFloatUniform("origin", flaeche.left, flaeche.top)
+        s.setFloatUniform("size", flaeche.width(), flaeche.height())
+        s.setFloatUniform("cornerRadii", r, r, r, r)
+        s.setFloatUniform("refractionHeight", px(w.brechHoeheDp))
+        s.setFloatUniform("refractionAmount", -px(w.brechWegDp))
+        s.setFloatUniform("depthEffect", if (w.tiefe) 1f else 0f)
+        return s
+    }
+
+    /**
+     * Kyants Glanz als Füllung von [flaeche] (mit dem Umriss als Pfad zeichnen, additiv): das Band, das Kyants
+     * Strich der Breite 2 × [Werte.glanzDp] mit Weichzeichner [Werte.glanzDp]/2 innerhalb des Umrisses ergibt,
+     * als Gauß-Faltung im Shader – ohne Ebene und ohne Pfad-Clip. [alpha] wie die Fläche (0–1).
+     */
+    @RequiresApi(33)
+    fun glanzPaint(flaeche: RectF, ecke: Float, w: Werte, alpha: Float, lichtDrehung: Float = 0f): Paint {
+        val s = glanzFlaeche!!
+        val minHalb = min(flaeche.width(), flaeche.height()) / 2f
+        val r = min(ecke, minHalb).coerceAtLeast(0f)
+        val breite = px(w.glanzDp)
+        s.setFloatUniform("origin", flaeche.left, flaeche.top)
+        s.setFloatUniform("size", flaeche.width(), flaeche.height())
+        s.setFloatUniform("cornerRadii", r, r, r, r)
+        s.setColorUniform("color", android.graphics.Color.WHITE)
+        s.setFloatUniform("angle", Math.toRadians(w.glanzWinkel.toDouble()).toFloat() + lichtDrehung)
+        s.setFloatUniform("falloff", w.glanzAbfall)
+        s.setFloatUniform("halbStrich", ceil(min(breite, minHalb)))
+        s.setFloatUniform("sigma", max(BLUR_SIGMA_FAKTOR * breite / 2f + 0.5f, 0.01f))
+        s.setFloatUniform("staerke", w.glanzStaerke * w.glanzAlpha * alpha.coerceIn(0f, 1f))
+        return glanzFlaechePinsel
+    }
+
+    /** σ (px) von Kyants Schatten: BlurMaskFilter-Radius → σ wie Skia (0,57735 r + 0,5). */
+    fun schattenSigmaPx(w: Werte): Float = BLUR_SIGMA_FAKTOR * px(w.schattenDp) + 0.5f
+
+    /** Versatz (px) von Kyants Schatten nach unten: radius / 6. */
+    fun schattenYPx(w: Werte): Float = px(w.schattenDp) / 6f
+
     companion object {
+        /** Skia: σ = 0,57735 · Radius + 0,5 (BlurMaskFilter und RenderEffect.createBlurEffect rechnen so). */
+        const val BLUR_SIGMA_FAKTOR = 0.57735f
+
+        /** σ in dp einer vorab unscharfen Fassung, die Kyants blur([unschaerfeDp]) entspricht. */
+        fun frostSigmaDp(unschaerfeDp: Float, dichte: Float): Float =
+            if (unschaerfeDp <= 0f) 0f else (BLUR_SIGMA_FAKTOR * unschaerfeDp * dichte + 0.5f) / dichte
+
+        /** Schlüssel der vorab unscharfen Fassung für [w] (LiLaunch LiWallpaper): 100 + Unschärfe in dp. */
+        fun frostSchluessel(w: Werte): Float = 100f + w.unschaerfeDp
+
         /** Kyant-Katalog: Knöpfe (vibrancy, blur 2 dp, lens 12/24 dp). */
         @JvmField val KLEIN = Werte()
 
@@ -266,6 +337,81 @@ half4 main(float2 coord) {
 
     float2 refractedCoord = coord + d * grad;
     return content.eval(refractedCoord);
+}"""
+
+        // Wie BRECHUNG, Koordinaten um [origin] verschoben (Paint-Shader auf der Leinwand statt RenderEffect)
+        private const val BRECHUNG_FLAECHE = """
+uniform shader content;
+
+uniform float2 origin;
+uniform float2 size;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+$SDF
+
+float circleMap(float x) {
+    return 1.0 - sqrt(1.0 - x * x);
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord - origin) - halfSize;
+    float radius = radiusAt(coord - origin, cornerRadii);
+
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) {
+        return content.eval(coord);
+    }
+    sd = min(sd, 0.0);
+
+    float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
+
+    float2 refractedCoord = coord + d * grad;
+    return content.eval(refractedCoord);
+}"""
+
+        // Kyants Glanz (GLANZ) mal der Deckung eines Strichs der Breite 2·halbStrich auf dem Umriss, gefaltet mit
+        // einem Gauß (σ), innen; erf nach Winitzki. Eigene Umsetzung für die Leinwand.
+        private const val GLANZ_FLAECHE = """
+uniform float2 origin;
+uniform float2 size;
+uniform float4 cornerRadii;
+layout(color) uniform half4 color;
+uniform float angle;
+uniform float falloff;
+uniform float halbStrich;
+uniform float sigma;
+uniform float staerke;
+$SDF
+
+float erfA(float x) {
+    float x2 = x * x;
+    float t = sqrt(1.0 - exp(-x2 * (1.2732395 + 0.147 * x2) / (1.0 + 0.147 * x2)));
+    return x < 0.0 ? -t : t;
+}
+
+float phi(float x) {
+    return 0.5 * (1.0 + erfA(x * 0.70710678));
+}
+
+half4 main(float2 coord) {
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord - origin) - halfSize;
+    float radius = radiusAt(coord - origin, cornerRadii);
+
+    float sd = sdRoundedRect(centeredCoord, halfSize, radius);
+    float deckung = phi((sd + halbStrich) / sigma) - phi((sd - halbStrich) / sigma);
+
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    float2 grad = gradSdRoundedRect(centeredCoord, halfSize, gradRadius);
+    float2 normal = float2(cos(angle), sin(angle));
+    float d = dot(grad, normal);
+    float intensity = pow(abs(d), falloff);
+    return color * (intensity * deckung * staerke);
 }"""
 
         private const val GLANZ = """
