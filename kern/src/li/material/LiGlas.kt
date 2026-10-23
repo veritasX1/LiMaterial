@@ -243,13 +243,16 @@ enum class LiGlas(
     private val einfachDunkel by lazy { LiMaterial.Rezept(1f, LiMaterial.Schicht(fuellungDunkel)) }
 
     /**
-     * Kyants Werte für diese Stufe: Knöpfe und klares Glas wie Kyants Knöpfe, alle größeren Flächen (Dock wie
-     * Kyants Tableiste, Ordner, Menüs, Widgets) wie Kyants große Flächen – hell mit stärkerer Unschärfe.
+     * Kyants Werte für diese Stufe, Unschärfe nach iOS 27 (Michelle 23.10.): Knöpfe und klares Glas σ 1,25 pt mit
+     * Kyants Knopf-Linse; das Dock σ 1,25 pt mit der Linse großer Flächen; Ordner, Menüs, Widgets σ 2 pt.
+     * [dunkel] bleibt für spätere Messungen; iOS 27 zeigte hell und dunkel gleich weich.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun kyantWerte(dunkel: Boolean): LiGlasKyant.Werte = LiGlasKyant.nachRegler(
         when (this) {
-            KLEIN, CLEAR -> LiGlasKyant.KLEIN
-            else -> if (dunkel) LiGlasKyant.GROSS_DUNKEL else LiGlasKyant.GROSS_HELL
+            KLEIN, CLEAR -> LiGlasKyant.IOS27_KLEIN
+            DOCK -> LiGlasKyant.IOS27_GROSS.copy(unschaerfeDp = LiGlasKyant.IOS27_KLEIN.unschaerfeDp)
+            else -> LiGlasKyant.IOS27_GROSS
         },
     )
 

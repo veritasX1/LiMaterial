@@ -280,6 +280,20 @@ class LiGlasKyant(private val dichte: Float) {
         /** Wie [GROSS_DUNKEL], hell mit blur 16 dp. */
         @JvmField val GROSS_HELL = GROSS_DUNKEL.copy(unschaerfeDp = 16f)
 
+        /** Kyants blur-Radius (dp) für eine Gauß-Unschärfe σ (dp), ohne den Halbpixel-Anteil von Skia. */
+        @JvmStatic
+        fun unschaerfeFuerSigma(sigmaDp: Float): Float = sigmaDp / BLUR_SIGMA_FAKTOR
+
+        /**
+         * iOS 27 (Michelle 23.10. am iPhone mit iOS 27.0.1, Kantenmessung grob): Unschärfe viel geringer als Kyants
+         * Katalog – Dock σ ≈ 1–1,5 pt, Ordner/Widget σ ≈ 1–2 pt („Klar“) bis 3–4 pt (normal), hell wie dunkel.
+         * Kyants Brechung, Glanz, Sättigung und Schatten bleiben (Olafs Sehtest), nur die Unschärfe folgt der Messung.
+         */
+        @JvmField val IOS27_KLEIN = KLEIN.copy(unschaerfeDp = unschaerfeFuerSigma(1.25f))
+
+        /** Wie [IOS27_KLEIN] für große Flächen (Ordner, Widget, Menüs), σ 2 pt – Mitte der Messung bis zur Streifentapete. */
+        @JvmField val IOS27_GROSS = GROSS_DUNKEL.copy(unschaerfeDp = unschaerfeFuerSigma(2f))
+
         /** Kyants colorControls(saturation): Luma-Gewichte 0,213/0,715/0,072. */
         fun saettigungsMatrix(s: Float): ColorMatrix {
             val i = 1f - s
