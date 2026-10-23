@@ -28,6 +28,7 @@ import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import kotlin.math.PI
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -533,6 +534,23 @@ enum class LiGlas(
         var lichtDrehung = 0f
 
         /**
+         * Stärke von Lichtkante und Glanz (1 = Eichung). Setzt „Licht folgt der Sonne“ (LiLaunch 3db787cd) aus dem
+         * Sonnenstand; ohne Sonne 1.
+         */
+        @JvmStatic
+        @Volatile
+        var lichtStaerke = 1f
+
+        /**
+         * Richtung der Lichtachse ohne [lichtDrehung] in Bildschirmkoordinaten (Bogenmaß, y nach unten): Kyants
+         * Glanz 45°, sonst die Lichtkante des Kits. Wer das Licht aus einer echten Richtung setzt (Sonne), dreht um
+         * die Differenz zu diesem Winkel.
+         */
+        @JvmStatic
+        fun lichtGrundWinkel(): Float =
+            if (kyant) (PI / 4).toFloat() else kotlin.math.atan2(LICHT_Y, LICHT_X)
+
+        /**
          * Umrahmung dezent wie iOS (58b4ac27, Olaf 22.10.: „Rand zu betont, iOS nur hauchfeine Lichtkante“):
          * Lichtkante 60 %, abdunkelnde Randlinie und Seitenkanten 50 %. Messschalter --ef kante, --ef randlinie.
          */
@@ -882,12 +900,12 @@ enum class LiGlas(
         fun kante(context: Context, flaeche: RectF, eckePx: Float, alpha: Float, dunkel: Boolean, seitlich: Boolean = false): Paint {
             if (kyant) {
                 val sichtbar = if (flaeche.isEmpty) 0f else alpha
-                return kyant(context).glanzPaint(flaeche, eckePx, glas.kyantWerte(dunkel), sichtbar, lichtDrehung)
+                return kyant(context).glanzPaint(flaeche, eckePx, glas.kyantWerte(dunkel), sichtbar * lichtStaerke, lichtDrehung)
             }
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             // Leere Fläche (z. B. Suchkapsel bei Fortschritt 0): nichts zeichnen (Jean-Marie B4)
             val sichtbar = if (flaeche.isEmpty) 0f else alpha
-            val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * sichtbar *
+            val staerke = (if (dunkel) glas.kanteDunkel else glas.kanteHell) * sichtbar * lichtStaerke *
                 (if (debugKante >= 0f) debugKante else KANTE_FAKTOR)
             kantenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             kantenShader.setFloatUniform("ecke", ecke)
