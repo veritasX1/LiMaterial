@@ -436,6 +436,14 @@ enum class LiGlas(
         var debugSaettigung = -1f
 
         /**
+         * Kandidat für [debugSaettigung]: Kyants vibrancy() (backdrop 2.0.1, effects/ColorFilter.kt, Apache 2.0,
+         * © Kyant0) hebt die Sättigung unter dem Glas auf ×1,5 (Luma-Gewichte 0,213/0,715/0,072 wie
+         * ColorMatrix.setSaturation). Olaf 23.10.: Kyant „wirkte schon ziemlich nah am original“. Michelle
+         * prüft am iPhone gegen, gemessene Werte gehen vor.
+         */
+        const val SAETTIGUNG_KYANT = 1.5f
+
+        /**
          * Nur zum Eichen (DEBUG_FOLDER --ef innenglanz): Faktor auf den Kit-Innenglanz (2× inner shadow
          * y ±40) und den feinen Innenglanz, < 0 = 1. Michelle 23.10.: über Grau 128 zeigt das iPhone-Glas
          * keinen Verlauf, LiLaunch Mitte/Rand 133/146 – der Innenglanz ist einer der Verlaufsterme.
