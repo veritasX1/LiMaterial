@@ -27,6 +27,11 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -43,9 +48,9 @@ fun <T> LiBewegung.Feder.spec(schwelle: T? = null): SpringSpec<T> = spring(daemp
  * schwillt auf [LiBewegung.SCHWELLEN_FAKTOR] an und federt beim Loslassen mit leichtem Unterschwingen zurück; unter
  * dem Finger leuchtet ein weiches Licht auf, das beim Loslassen wachsend verklingt. Beobachtet nur (Initial-Pass,
  * verbraucht nichts), Tippen und Ziehen des Inhalts bleiben unberührt. Bei „Animationen entfernen“ nichts.
- * Das Licht wird nicht beschnitten – vor [androidx.compose.ui.draw.clip] der Fläche setzen, dann bleibt es in ihr.
+ * Mit [form] bleibt das Licht in der Fläche; der Modifier gehört vor das Glas (er skaliert es mit).
  */
-fun Modifier.liDruecken(licht: Boolean = true): Modifier = composed {
+fun Modifier.liDruecken(form: Shape? = null, licht: Boolean = true): Modifier = composed {
     if (LiBewegung.reduziert()) return@composed this
     val dichte = LocalDensity.current
     val skala = remember { Animatable(1f) }
@@ -95,17 +100,22 @@ fun Modifier.liDruecken(licht: Boolean = true): Modifier = composed {
                 val w = weite.value
                 val r = radius * (1f + (w - 1f) * 0.5f)
                 val alpha = LiBewegung.LICHT_ALPHA * a / w
-                drawCircle(
-                    Brush.radialGradient(
-                        0f to Color.White.copy(alpha = alpha),
-                        0.35f to Color.White.copy(alpha = alpha * 0.8f),
-                        1f to Color.Transparent,
-                        center = Offset(stelle[0], stelle[1]),
-                        radius = r,
-                    ),
-                    radius = r,
-                    center = Offset(stelle[0], stelle[1]),
-                )
+                val umriss = form?.let { Path().apply { addOutline(it.createOutline(size, layoutDirection, this@drawWithContent)) } }
+                if (umriss != null) clipPath(umriss) { licht(stelle, r, alpha) } else licht(stelle, r, alpha)
             }
         }
+}
+
+private fun DrawScope.licht(stelle: FloatArray, r: Float, alpha: Float) {
+    drawCircle(
+        Brush.radialGradient(
+            0f to Color.White.copy(alpha = alpha),
+            0.35f to Color.White.copy(alpha = alpha * 0.8f),
+            1f to Color.Transparent,
+            center = Offset(stelle[0], stelle[1]),
+            radius = r,
+        ),
+        radius = r,
+        center = Offset(stelle[0], stelle[1]),
+    )
 }
