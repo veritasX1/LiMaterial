@@ -121,14 +121,18 @@ class LiGlasKyant(private val dichte: Float) {
         return RenderEffect.createRuntimeShaderEffect(s, "content")
     }
 
-    /** Kyants Schatten (24 dp, Versatz radius/6 nach unten, Schwarz 10 %), nur außerhalb der Fläche. */
-    fun schattenZeichnen(canvas: Canvas, umriss: Path, breite: Float, hoehe: Float, w: Werte) {
+    /**
+     * Kyants Schatten (24 dp, Versatz radius/6 nach unten, Schwarz 10 %), nur außerhalb der Fläche. Mit
+     * [eigeneEbene] = false auf eine schon eigene, zwischengespeicherte Ebene (so ist es am günstigsten: einmal
+     * aufnehmen, dann nur noch zeichnen).
+     */
+    fun schattenZeichnen(canvas: Canvas, umriss: Path, breite: Float, hoehe: Float, w: Werte, eigeneEbene: Boolean = true) {
         if (w.schattenDp <= 0f || w.schattenAlpha <= 0f) return
         val r = px(w.schattenDp)
         val dy = r / 6f
         schattenPinsel.color = android.graphics.Color.argb((w.schattenAlpha * 255).toInt(), 0, 0, 0)
         schattenPinsel.maskFilter = BlurMaskFilter(r, BlurMaskFilter.Blur.NORMAL)
-        val n = canvas.saveLayer(-r * 2f, -r * 2f, breite + r * 2f, hoehe + r * 2f + dy, null)
+        val n = if (eigeneEbene) canvas.saveLayer(-r * 2f, -r * 2f, breite + r * 2f, hoehe + r * 2f + dy, null) else canvas.save()
         canvas.translate(0f, dy)
         canvas.drawPath(umriss, schattenPinsel)
         canvas.translate(0f, -dy)
@@ -139,6 +143,18 @@ class LiGlasKyant(private val dichte: Float) {
     /** Kyants Glanz (Highlight.Default): Rand 0,5 dp, weich 0,25 dp, Weiß 0,5 additiv, Licht unter 45°. */
     fun glanzZeichnen(canvas: Canvas, umriss: Path, breite: Float, hoehe: Float, ecke: Float, w: Werte) {
         if (w.glanzDp <= 0f || w.glanzAlpha <= 0f) return
+        glanzEbene.alpha = (w.glanzAlpha * 255).toInt().coerceIn(0, 255)
+        val n = canvas.saveLayer(-1f, -1f, breite + 1f, hoehe + 1f, glanzEbene)
+        glanzLinieZeichnen(canvas, umriss, breite, hoehe, ecke, w)
+        canvas.restoreToCount(n)
+    }
+
+    /**
+     * Nur die Glanzlinie, an [umriss] beschnitten, ohne Ebene: der Aufrufer legt sie in eine eigene Ebene mit
+     * additiver Mischung und Deckkraft [Werte.glanzAlpha] (zwischengespeichert, wie Kyants highlightLayer).
+     */
+    fun glanzLinieZeichnen(canvas: Canvas, umriss: Path, breite: Float, hoehe: Float, ecke: Float, w: Werte) {
+        if (w.glanzDp <= 0f) return
         val breiteGlanz = px(w.glanzDp)
         glanzPinsel.strokeWidth = ceil(min(breiteGlanz, min(breite, hoehe) / 2f)) * 2f
         glanzPinsel.maskFilter = if (breiteGlanz / 2f > 0f) BlurMaskFilter(breiteGlanz / 2f, BlurMaskFilter.Blur.NORMAL) else null
@@ -153,8 +169,7 @@ class LiGlasKyant(private val dichte: Float) {
             s.setFloatUniform("falloff", w.glanzAbfall)
             glanzPinsel.shader = s
         }
-        glanzEbene.alpha = (w.glanzAlpha * 255).toInt().coerceIn(0, 255)
-        val n = canvas.saveLayer(-1f, -1f, breite + 1f, hoehe + 1f, glanzEbene)
+        val n = canvas.save()
         canvas.clipPath(umriss)
         canvas.drawPath(umriss, glanzPinsel)
         canvas.restoreToCount(n)

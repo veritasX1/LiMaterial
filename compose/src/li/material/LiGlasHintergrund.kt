@@ -198,6 +198,9 @@ private fun linsenEffekt(pinsel: LiGlas.Pinsel, context: android.content.Context
 /**
  * Glasfläche über [quelle] mit Kyants Optik ([LiGlasKyant], Olaf 23.10.: Kyant „näher am original“): Schatten,
  * Ausschnitt mit Sättigung, Unschärfe und Brechung, darüber [toenung] (ARGB), der Inhalt und zuletzt der Glanz.
+ * Aufbau wie Kyants drawBackdrop: Fläche in einer Ebene mit Umriss-Clip (kein clipPath auf dem Canvas), Schatten
+ * und Glanz je in einer eigenen Ebene, nur bei geänderter Größe oder geänderten Werten neu aufgenommen
+ * (Michelle 23.10., 0.1.2: GPU 13–14 ms gegen Kyants 7 ms).
  * Unter Android 13 oder ohne Unschärfe ([LiMaterialRegel]): nur die Tönung.
  */
 fun Modifier.liGlasKyant(
@@ -210,47 +213,106 @@ fun Modifier.liGlasKyant(
     val glas = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && LiMaterialRegel.unschaerfeMoeglich(context)
     val grafik = LocalGraphicsContext.current
     val ausschnitt = remember { grafik.createGraphicsLayer() }
-    DisposableEffect(Unit) { onDispose { grafik.releaseGraphicsLayer(ausschnitt) } }
+    val schatten = remember { grafik.createGraphicsLayer().apply { compositingStrategy = CompositingStrategy.Offscreen } }
+    val glanz = remember { grafik.createGraphicsLayer() }
+    DisposableEffect(Unit) {
+        onDispose {
+            grafik.releaseGraphicsLayer(ausschnitt)
+            grafik.releaseGraphicsLayer(schatten)
+            grafik.releaseGraphicsLayer(glanz)
+        }
+    }
     val stand = remember { floatArrayOf(0f, 0f) }
     val kyant = remember { LiGlasKyant(context.resources.displayMetrics.density) }
-    val zustand = remember { arrayOf<Any?>(null, null) }
+    // zuletzt aufgenommen für: Effekt, Schatten, Glanz (Größe, Ecke, Werte)
+    val zustand = remember { arrayOfNulls<Any>(3) }
     val umriss = remember { Path() }
     val toenPinsel = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    fun ecke(d: androidx.compose.ui.graphics.drawscope.DrawScope): Float {
+        val outline = form.createOutline(d.size, d.layoutDirection, d)
+        return (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: (d.size.minDimension / 2)
+    }
+    fun umrissFuer(w: Float, h: Float, ecke: Float): Path {
+        umriss.rewind()
+        umriss.addRoundRect(RectF(0f, 0f, w, h), ecke, ecke, Path.Direction.CW)
+        return umriss
+    }
     this
+        // Schatten außen, hinter allem (Kyant ShadowElement)
+        .drawWithContent {
+            val w = size.width
+            val h = size.height
+            if (glas && w > 0f && h > 0f && werte.schattenDp > 0f && werte.schattenAlpha > 0f) {
+                val e = ecke(this)
+                val r = werte.schattenDp * density
+                val schluessel = listOf(w, h, e, werte.schattenDp, werte.schattenAlpha)
+                if (zustand[1] != schluessel) {
+                    zustand[1] = schluessel
+                    schatten.record(IntSize((w + r * 4f).toInt() + 1, (h + r * 4f + r / 6f).toInt() + 1)) {
+                        translate(r * 2f, r * 2f) {
+                            drawIntoCanvas { kyant.schattenZeichnen(it.nativeCanvas, umrissFuer(w, h, e), w, h, werte, eigeneEbene = false) }
+                        }
+                    }
+                    schatten.topLeft = androidx.compose.ui.unit.IntOffset((-r * 2f).toInt(), (-r * 2f).toInt())
+                }
+                drawLayer(schatten)
+            }
+            drawContent()
+        }
+        // Glanz über allem (Kyant HighlightElement)
+        .drawWithContent {
+            drawContent()
+            val w = size.width
+            val h = size.height
+            if (glas && w > 0f && h > 0f && werte.glanzDp > 0f && werte.glanzAlpha > 0f) {
+                val e = ecke(this)
+                val schluessel = listOf(w, h, e, werte.glanzDp, werte.glanzStaerke, werte.glanzWinkel, werte.glanzAbfall)
+                if (zustand[2] != schluessel) {
+                    zustand[2] = schluessel
+                    glanz.record(IntSize(w.toInt() + 2, h.toInt() + 2)) {
+                        translate(1f, 1f) {
+                            drawIntoCanvas { kyant.glanzLinieZeichnen(it.nativeCanvas, umrissFuer(w, h, e), w, h, e, werte) }
+                        }
+                    }
+                    glanz.topLeft = androidx.compose.ui.unit.IntOffset(-1, -1)
+                    glanz.blendMode = androidx.compose.ui.graphics.BlendMode.Plus
+                }
+                glanz.alpha = werte.glanzAlpha
+                drawLayer(glanz)
+            }
+        }
+        // Fläche in eigener Ebene, an der Form beschnitten (Kyant: placeWithLayer clip + Offscreen)
+        .graphicsLayer {
+            clip = true
+            shape = form
+            compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen
+        }
         .onGloballyPositioned { val p = it.positionInWindow(); stand[0] = p.x; stand[1] = p.y }
         .drawWithContent {
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@drawWithContent drawContent()
-            val outline = form.createOutline(size, layoutDirection, this)
-            val ecke = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: (size.minDimension / 2)
-            umriss.rewind()
-            umriss.addRoundRect(RectF(0f, 0f, w, h), ecke, ecke, Path.Direction.CW)
-            drawIntoCanvas { kyant.schattenZeichnen(it.nativeCanvas, umriss, w, h, werte) }
-            drawIntoCanvas { it.nativeCanvas.save(); it.nativeCanvas.clipPath(umriss) }
             if (glas && quelle != null) {
                 quelle.takt // mit jeder neuen Aufnahme der Quelle neu zeichnen
-                val polster = kyant.polsterPx(werte)
-                val p = polster.toInt()
+                val e = ecke(this)
+                val p = kyant.polsterPx(werte).toInt()
                 val dx = stand[0] - quelle.lage.x
                 val dy = stand[1] - quelle.lage.y
                 ausschnitt.record(IntSize(w.toInt() + p * 2, h.toInt() + p * 2)) {
                     translate(p - dx, p - dy) { drawLayer(quelle.ebene) }
                 }
                 ausschnitt.topLeft = androidx.compose.ui.unit.IntOffset(-p, -p)
-                val schluessel = listOf(w, h, ecke, werte)
+                val schluessel = listOf(w, h, e, werte)
                 if (zustand[0] != schluessel) {
                     zustand[0] = schluessel
-                    ausschnitt.renderEffect = kyant.effekt(w, h, ecke, werte)?.asComposeRenderEffect()
+                    ausschnitt.renderEffect = kyant.effekt(w, h, e, werte)?.asComposeRenderEffect()
                 }
                 drawLayer(ausschnitt)
             }
             if (toenung ushr 24 != 0) {
                 toenPinsel.color = toenung
-                drawIntoCanvas { it.nativeCanvas.drawPath(umriss, toenPinsel) }
+                drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, w, h, toenPinsel) }
             }
             drawContent()
-            drawIntoCanvas { it.nativeCanvas.restore() }
-            if (glas) drawIntoCanvas { kyant.glanzZeichnen(it.nativeCanvas, umriss, w, h, ecke, werte) }
         }
 }

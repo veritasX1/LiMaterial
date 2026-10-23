@@ -957,7 +957,7 @@ float innen(float2 p, float2 h, float dy, float spread, float weich) {
 }
 """
 
-private val LINSE_AGSL = """
+private const val LINSE_AGSL = """
 uniform shader inhalt;
 uniform shader scharf;
 uniform float radial;
@@ -1103,7 +1103,7 @@ half4 main(float2 xy) {
 
 // Gaußscher Schatten einer abgerundeten Fläche, genähert über den Abstand: 1 − Φ(d / σ),
 // Φ über tanh (Abweichung < 1 %; 0,5 − 0,5·tanh t = 1 / (e^2t + 1)). Für Ecken klein gegen σ etwas zu hell, bei Kit-Maßen nicht sichtbar.
-private val SCHATTEN_AGSL = """
+private const val SCHATTEN_AGSL = """
 uniform float sigma;
 uniform float deckkraft;
 $FORM_AGSL
@@ -1119,7 +1119,7 @@ half4 main(float2 xy) {
 }
 """
 
-private val KANTE_AGSL = """
+private const val KANTE_AGSL = """
 uniform float breite;
 uniform float2 licht;
 uniform float staerke;
@@ -1183,7 +1183,7 @@ half4 main(float2 xy) {
 // BURN-Band (Kit: Inner Shadow y +40, r 30, Spread −40, LINEAR_BURN) für einen MULTIPLY-Pinsel:
 // vormultipliziert (Farbe · m, m), damit MULTIPLY außerhalb des Bands (m = 0) nichts ändert und im
 // Band Ziel · (1 − m · (1 − Farbe)) ergibt
-private val BURN_AGSL = """
+private const val BURN_AGSL = """
 uniform float burnVersatz;
 uniform float burnWeich;
 uniform float3 farbe;
