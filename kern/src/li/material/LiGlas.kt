@@ -334,6 +334,15 @@ enum class LiGlas(
         @Volatile
         var debugSaettigung = -1f
 
+        /**
+         * Nur zum Eichen (DEBUG_FOLDER --ef innenglanz): Faktor auf den Kit-Innenglanz (2× inner shadow
+         * y ±40) und den feinen Innenglanz, < 0 = 1. Michelle 23.10.: über Grau 128 zeigt das iPhone-Glas
+         * keinen Verlauf, LiLaunch Mitte/Rand 133/146 – der Innenglanz ist einer der Verlaufsterme.
+         */
+        @JvmStatic
+        @Volatile
+        var debugInnenglanz = -1f
+
         @JvmStatic
         @Volatile
         var debugStaerkeZuFase = -1f
@@ -723,10 +732,11 @@ enum class LiGlas(
             val sn = kotlin.math.sin(lichtDrehung)
             kantenShader.setFloatUniform("licht", lx * c - ly * sn, lx * sn + ly * c)
             kantenShader.setFloatUniform("staerke", staerke)
-            kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * sichtbar)
+            val innenglanz = if (debugInnenglanz >= 0f) debugInnenglanz else 1f
+            kantenShader.setFloatUniform("glanz", (if (dunkel) glas.glanzDunkel else glas.glanzHell) * sichtbar * innenglanz)
             kantenShader.setFloatUniform("glanzVersatz", LiMaterial.dp(context, GLANZ_VERSATZ_DP))
             kantenShader.setFloatUniform("glanzWeich", LiMaterial.dp(context, GLANZ_WEICH_DP))
-            kantenShader.setFloatUniform("glanzFein", glas.glanzFein * sichtbar)
+            kantenShader.setFloatUniform("glanzFein", glas.glanzFein * sichtbar * innenglanz)
             kantenShader.setFloatUniform("feinVersatz", LiMaterial.dp(context, GLANZ_FEIN_VERSATZ_DP))
             kantenShader.setFloatUniform("feinWeich", LiMaterial.dp(context, GLANZ_FEIN_WEICH_DP))
             kantenShader.setFloatUniform("finger", fingerX, fingerY)
