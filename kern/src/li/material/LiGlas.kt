@@ -311,6 +311,18 @@ enum class LiGlas(
         @Volatile
         var debugGlanzBuendel = -1f
 
+        /**
+         * Randprofil nach Snellius statt Kreis (Michelle 23.10., Vorlage liquid-glass-studio): Einfall
+         * θi = asin(x²), Brechung sin θt = sin θi / n, Versatz tan(θi − θt), auf den Wert am Rand normiert –
+         * die Stärke behält ihre Bedeutung, der Versatz sammelt sich dichter am Rand. Brechzahl n (Vorlage
+         * 1,4); ≤ 1 = Kreisprofil. Ab Werk aus, bis gegen das iPhone geeicht. Messschalter --ef snellius.
+         */
+        const val SNELLIUS = 0f
+
+        @JvmStatic
+        @Volatile
+        var debugSnellius = -1f
+
         @JvmStatic
         @Volatile
         var debugStaerkeZuFase = -1f
@@ -548,6 +560,10 @@ enum class LiGlas(
             linsenShader.setFloatUniform("glanzlicht", if (debugGlanzlicht >= 0f) debugGlanzlicht else GLANZLICHT)
             linsenShader.setFloatUniform("glanzBuendel", if (debugGlanzBuendel >= 0f) debugGlanzBuendel else GLANZLICHT_BUENDEL)
             linsenShader.setFloatUniform("glanzBand", LiMaterial.dp(context, GLANZLICHT_BAND_DP))
+            val brechzahl = if (debugSnellius >= 0f) debugSnellius else SNELLIUS
+            linsenShader.setFloatUniform("snellius", brechzahl)
+            // Versatz am Rand (θi = 90°): tan(90° − asin(1/n)) = √(n² − 1)
+            linsenShader.setFloatUniform("snelliusRand", if (brechzahl > 1f) sqrt(brechzahl * brechzahl - 1f) else 1f)
             return linsenShader
         }
 
@@ -786,6 +802,8 @@ uniform float2 glanzAchse;
 uniform float glanzlicht;
 uniform float glanzBuendel;
 uniform float glanzBand;
+uniform float snellius;
+uniform float snelliusRand;
 $FORM_AGSL
 // sRGB ↔ CIE-Lab (D65) für das Glanzlicht, nach liquid-glass-studio lib/color.glsl
 float zuLinear(float a) { return a > 0.04045 ? pow((a + 0.055) / 1.055, 2.4) : a / 12.92; }
@@ -842,7 +860,13 @@ half4 main(float2 xy) {
     if (tiefe < linse) {
         // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
         float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
-        float v = (1.0 - sqrt(1.0 - x * x)) * staerke * richtung;
+        float profil = 1.0 - sqrt(1.0 - x * x);
+        // Snellius (Vorlage liquid-glass-studio): Einfall asin(x²), Versatz tan(θi − θt), am Rand 1
+        if (snellius > 1.0) {
+            float ti = asin(min(x * x, 1.0));
+            profil = tan(ti - asin(sin(ti) / snellius)) / snelliusRand;
+        }
+        float v = profil * staerke * richtung;
         // Richtung aus einer runderen Form (Ecke × 1,5) und etwas Anteil zur Mitte, sonst knickt die
         // Verschiebung an den Diagonalen der Ecken sichtbar ab
         float2 n = aussen(p, h, min(ecke * 1.5, min(h.x, h.y)));
