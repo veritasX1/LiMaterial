@@ -362,12 +362,17 @@ enum class LiGlas(
         /**
          * Gegen Rand-Artefakte der Linsenkurve (Michelle 0.2.227: im äußersten Band, t < 2 pt bei
          * Versatz 30–60 pt, haarfeine Linien mit orange/blauen Säumen – die steile Kurve tastet die
-         * σ-1-Fassung zu grob ab). Alle ab Werk aus, bis gegen das iPhone geeicht:
+         * σ-1-Fassung zu grob ab). Ab Werk nach Olafs Wahl (23.10., Tafel 1: von innen, fast klar, mit
+         * Rand-Unschärfe) Frost 0,15, flach unter 1,5 pt, Saum aus bis 3 pt; 0 schaltet je eins ab:
          * [debugBandFrost] (--ef bandfrost): zusätzliche Unschärfe im Band = Faktor × Versatz
          * (Vorschlag 0,1 → σ ≈ 1 + 0,1·Versatz), Ring aus 8 Abtastungen um den Punkt;
          * [debugBandFlach] (--ef bandflach, pt): Kurve unterhalb dieser Tiefe flach (Versatz wie bei ihr);
          * [debugSaumAus] (--ef saumaus, pt): Farbsaum zur Kante hin bis zu dieser Tiefe ausblenden.
          */
+        const val BAND_FROST = 0.15f
+        const val BAND_FLACH_PT = 1.5f
+        const val SAUM_AUS_PT = 3f
+
         @JvmStatic
         @Volatile
         var debugBandFrost = -1f
@@ -657,9 +662,9 @@ enum class LiGlas(
             linsenShader.setFloatUniform("kurvePt", LINSENKURVE_PT)
             // pt der Tabelle → px: Band in px je 11,6 pt, damit --ef bandpt die ganze Kurve mitnimmt
             linsenShader.setFloatUniform("kurveSkala", kurveBand / LINSENKURVE_BAND_PT)
-            linsenShader.setFloatUniform("bandFrost", debugBandFrost.coerceAtLeast(0f))
-            linsenShader.setFloatUniform("bandFlach", debugBandFlach.coerceAtLeast(0f))
-            linsenShader.setFloatUniform("saumAus", debugSaumAus.coerceAtLeast(0f))
+            linsenShader.setFloatUniform("bandFrost", if (debugBandFrost >= 0f) debugBandFrost else BAND_FROST)
+            linsenShader.setFloatUniform("bandFlach", if (debugBandFlach >= 0f) debugBandFlach else BAND_FLACH_PT)
+            linsenShader.setFloatUniform("saumAus", if (debugSaumAus >= 0f) debugSaumAus else SAUM_AUS_PT)
             val lupe = if (debugLupe >= 0f) debugLupe else if (kurve) 0f else LUPE
             linsenShader.setFloatUniform("lupe", lupe)
             linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
