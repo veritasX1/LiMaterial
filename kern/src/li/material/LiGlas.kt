@@ -64,7 +64,7 @@ enum class LiGlas(
     val linseDp: Float,
     /** Größte Verschiebung am äußersten Rand in dp. */
     val staerkeDp: Float,
-    /** Farbsaum: Rot und Blau weichen um diesen Anteil der Verschiebung ab. */
+    /** Farbsaum: Rot und Blau weichen um diesen Anteil der Randverschiebung ab (nur im Linsenband). */
     val farbsaum: Float,
     /** Breite der Lichtkante in dp. */
     val kanteDp: Float,
@@ -763,6 +763,9 @@ half4 main(float2 xy) {
     // Lupe: gleichmäßig vergrößert wie ein dicker Glasstein (physische Vorlagen)
     d -= p * lupe;
     float tiefe = -abstand(p, h, ecke);
+    // Randanteil getrennt: nur er bekommt den Farbsaum (Wölbung und Lupe wirken auf der ganzen Fläche,
+    // ein Saum daraus wäre Regenbogen-Rauschen überall; Dispersion nur im Randband wie liquid-glass-studio)
+    float2 rand = float2(0.0);
     if (tiefe < linse) {
         // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
         float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
@@ -773,18 +776,21 @@ half4 main(float2 xy) {
         n = normalize(n + 0.3 * p / max(length(p), 1.0));
         // nach außen abtasten wie der Rand eines Tropfens: Was neben der Fläche liegt, erscheint im Rand
         // (iPhone-Dock iOS 26.5: der blaue Streifen über dem Dock als helle Linie in dessen Oberkante)
-        d += n * v;
+        rand = n * v;
+        d += rand;
     }
     // Radialer Frost: zur Mitte die Fassung der Stufe, zum Rand die schärfere
     float w = 1.0 - radial * min(dot(q, q), 1.0);
     half4 g = inhalt.eval(xy + d);
     if (radial > 0.0) g = mix(scharf.eval(xy + d), g, w);
-    if (farbsaum <= 0.0 || (d.x == 0.0 && d.y == 0.0)) return g;
-    half4 r = inhalt.eval(xy + d * (1.0 + farbsaum));
-    half4 b = inhalt.eval(xy + d * (1.0 - farbsaum));
+    if (farbsaum <= 0.0 || (rand.x == 0.0 && rand.y == 0.0)) return g;
+    float2 dr = d + rand * farbsaum;
+    float2 db = d - rand * farbsaum;
+    half4 r = inhalt.eval(xy + dr);
+    half4 b = inhalt.eval(xy + db);
     if (radial > 0.0) {
-        r = mix(scharf.eval(xy + d * (1.0 + farbsaum)), r, w);
-        b = mix(scharf.eval(xy + d * (1.0 - farbsaum)), b, w);
+        r = mix(scharf.eval(xy + dr), r, w);
+        b = mix(scharf.eval(xy + db), b, w);
     }
     return half4(r.r, g.g, b.b, g.a);
 }
