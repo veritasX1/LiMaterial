@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
@@ -73,9 +74,14 @@ fun rememberLiGlasQuelle(): LiGlasQuelle {
     return remember(ebene) { LiGlasQuelle(ebene) }
 }
 
-/** Zeichnet den Inhalt über die Ebene von [quelle]; Glasflächen darüber brechen ihn. */
+/**
+ * Zeichnet den Inhalt über die Ebene von [quelle]; Glasflächen darüber brechen ihn. Eigene Ebene (graphicsLayer),
+ * damit die Quelle nicht jedes Mal neu aufgenommen wird, wenn sich darüber etwas bewegt – sonst zählt [takt] je Bild
+ * hoch und jede Glasfläche zeichnet mit (Michelle 23.10., Vergleichs-App 0.1.1: „alle“ 28/36 ms beim Linsenzug).
+ */
 fun Modifier.liGlasQuelle(quelle: LiGlasQuelle): Modifier = this
     .onGloballyPositioned { quelle.lage = it.positionInWindow() }
+    .graphicsLayer()
     .drawWithContent {
         quelle.groesse = IntSize(size.width.toInt(), size.height.toInt())
         quelle.ebene.record(quelle.groesse) { this@drawWithContent.drawContent() }
@@ -187,4 +193,64 @@ private fun linsenEffekt(pinsel: LiGlas.Pinsel, context: android.content.Context
     return RenderEffect.createColorFilterEffect(
         android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(sat) }), linse,
     )
+}
+
+/**
+ * Glasfläche über [quelle] mit Kyants Optik ([LiGlasKyant], Olaf 23.10.: Kyant „näher am original“): Schatten,
+ * Ausschnitt mit Sättigung, Unschärfe und Brechung, darüber [toenung] (ARGB), der Inhalt und zuletzt der Glanz.
+ * Unter Android 13 oder ohne Unschärfe ([LiMaterialRegel]): nur die Tönung.
+ */
+fun Modifier.liGlasKyant(
+    quelle: LiGlasQuelle?,
+    form: Shape,
+    werte: LiGlasKyant.Werte = LiGlasKyant.KLEIN,
+    toenung: Int = 0,
+): Modifier = composed {
+    val context = LocalContext.current
+    val glas = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && LiMaterialRegel.unschaerfeMoeglich(context)
+    val grafik = LocalGraphicsContext.current
+    val ausschnitt = remember { grafik.createGraphicsLayer() }
+    DisposableEffect(Unit) { onDispose { grafik.releaseGraphicsLayer(ausschnitt) } }
+    val stand = remember { floatArrayOf(0f, 0f) }
+    val kyant = remember { LiGlasKyant(context.resources.displayMetrics.density) }
+    val zustand = remember { arrayOf<Any?>(null, null) }
+    val umriss = remember { Path() }
+    val toenPinsel = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    this
+        .onGloballyPositioned { val p = it.positionInWindow(); stand[0] = p.x; stand[1] = p.y }
+        .drawWithContent {
+            val w = size.width
+            val h = size.height
+            if (w <= 0f || h <= 0f) return@drawWithContent drawContent()
+            val outline = form.createOutline(size, layoutDirection, this)
+            val ecke = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: (size.minDimension / 2)
+            umriss.rewind()
+            umriss.addRoundRect(RectF(0f, 0f, w, h), ecke, ecke, Path.Direction.CW)
+            drawIntoCanvas { kyant.schattenZeichnen(it.nativeCanvas, umriss, w, h, werte) }
+            drawIntoCanvas { it.nativeCanvas.save(); it.nativeCanvas.clipPath(umriss) }
+            if (glas && quelle != null) {
+                quelle.takt // mit jeder neuen Aufnahme der Quelle neu zeichnen
+                val polster = kyant.polsterPx(werte)
+                val p = polster.toInt()
+                val dx = stand[0] - quelle.lage.x
+                val dy = stand[1] - quelle.lage.y
+                ausschnitt.record(IntSize(w.toInt() + p * 2, h.toInt() + p * 2)) {
+                    translate(p - dx, p - dy) { drawLayer(quelle.ebene) }
+                }
+                ausschnitt.topLeft = androidx.compose.ui.unit.IntOffset(-p, -p)
+                val schluessel = listOf(w, h, ecke, werte)
+                if (zustand[0] != schluessel) {
+                    zustand[0] = schluessel
+                    ausschnitt.renderEffect = kyant.effekt(w, h, ecke, werte)?.asComposeRenderEffect()
+                }
+                drawLayer(ausschnitt)
+            }
+            if (toenung ushr 24 != 0) {
+                toenPinsel.color = toenung
+                drawIntoCanvas { it.nativeCanvas.drawPath(umriss, toenPinsel) }
+            }
+            drawContent()
+            drawIntoCanvas { it.nativeCanvas.restore() }
+            if (glas) drawIntoCanvas { kyant.glanzZeichnen(it.nativeCanvas, umriss, w, h, ecke, werte) }
+        }
 }

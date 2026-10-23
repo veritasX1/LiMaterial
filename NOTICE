@@ -1,7 +1,8 @@
 LiMaterial – Copyright 2026, LiSoftware – GNU GPL v3 oder später (siehe LICENSE).
 
 LiMaterial übernimmt Werte, Formeln und Messdaten aus zwei Projekten unter der
-MIT-Lizenz. Code ist, wo nicht anders vermerkt, eigene Umsetzung.
+MIT-Lizenz (1, 2) und Shader und Werte aus einem Projekt unter der Apache-Lizenz 2.0 (3).
+Code ist, wo nicht anders vermerkt, eigene Umsetzung.
 
 1) Liquidum – https://github.com/mohamedalsamrai/liquidum (Stand 80f72b1)
    Messung der UIKit-Tableiste in iOS 26.5 (Simulator).
@@ -61,3 +62,27 @@ SOFTWARE.
 Bauweise ohne übernommenen Code: LiGlasHintergrund (Quelle als Ebene, Glas
 bricht nur seinen Ausschnitt) folgt der Idee von Kyants „backdrop“,
 https://github.com/Kyant0/AndroidLiquidGlass (Apache License 2.0).
+
+3) Kyant0/AndroidLiquidGlass „backdrop“ – https://github.com/Kyant0/AndroidLiquidGlass
+   (Version 2.0.1, Stand 65ab177), Apache License 2.0.
+   Verwendet in: LiGlasKyant (kern) und liGlasKyant (compose). Übernommen sind die
+   AGSL-Shader für Brechung und Glanz (internal/Shaders.kt: RoundedRectSDF,
+   RoundedRectRefractionShaderString, DefaultHighlightShaderString), unverändert,
+   außerdem die Werte und die Reihenfolge von vibrancy, blur, lens, Highlight und
+   Shadow. Geändert: in eine Klasse ohne Compose umgeschrieben (auch für Views),
+   deutsche Namen, Werte als Datenklasse, Polster und Verkettung nach
+   DrawBackdropNode nachgebaut. Die Bibliothek selbst ist keine Abhängigkeit.
+
+   Copyright 2025 Kyant
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
