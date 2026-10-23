@@ -359,6 +359,12 @@ enum class LiGlas(
         @Volatile
         var debugBandPt = -1f
 
+        /** --ef bandanteil (0–1, < 0 = 1): Band höchstens dieser Anteil der halben kürzeren Seite. Bei 1 deckt es auf der
+         *  30 dp hohen Suchkapsel 77 % der Fläche – sie wirkte unschärfer als das Dock (Michelle 23.10., 8c40a302). */
+        @JvmStatic
+        @Volatile
+        var debugBandAnteil = -1f
+
         /**
          * Gegen Rand-Artefakte der Linsenkurve (Michelle 0.2.227: im äußersten Band, t < 2 pt bei
          * Versatz 30–60 pt, haarfeine Linien mit orange/blauen Säumen – die steile Kurve tastet die
@@ -654,7 +660,8 @@ enum class LiGlas(
             // auf Ordnersymbol, Widget und Kacheln (kleine Ecke) nur wenige dp breit (Michelle, e5f3627c)
             val halb = min(flaeche.width(), flaeche.height()) / 2f
             val kurve = linsenkurve()
-            val kurveBand = min(LiMaterial.dp(context, if (debugBandPt > 0f) debugBandPt else LINSENKURVE_BAND_PT), halb)
+            val kurveBand = min(LiMaterial.dp(context, if (debugBandPt > 0f) debugBandPt else LINSENKURVE_BAND_PT),
+                halb * (if (debugBandAnteil in 0f..1f) debugBandAnteil else 1f))
                 .coerceAtLeast(1f)
             val band = if (kurve) kurveBand else fase(context, halb)
             linsenShader.setFloatUniform("linse", band)
