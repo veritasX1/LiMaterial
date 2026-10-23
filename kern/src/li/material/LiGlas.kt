@@ -295,12 +295,14 @@ enum class LiGlas(
          * Glanzlicht aus der Farbe dahinter (Michelle 23.10., Vorlage liquid-glass-studio, MIT © Charles Yin):
          * an zwei gegenüberliegenden Ecken längs der Achse −45° (oben links, Gegenseite 80 %), Farbe des
          * gebrochenen Grunds in LCH aufgehellt (+150) und gesättigt (+30) statt weiß – wie die kleinen
-         * Glanzbögen am iPhone-Kontrollzentrum. [GLANZLICHT_BUENDEL] bündelt zur Ecke hin (Vorlage ≈ 1,1,
-         * damit glänzen die geraden Kanten fast halb so hell wie die Ecken). Messschalter --ef glanzlicht
-         * / --ef glanzbuendel; Band [GLANZLICHT_BAND_DP] wie die Vorlage (glareRange 30, Hardness 20).
+         * Glanzbögen am iPhone-Kontrollzentrum. [GLANZLICHT_BUENDEL] bündelt zur Ecke hin. Geeicht über dem
+         * Raster (Michelle 23.10., 0.2.220): Bündel 1, Stärke 1 kommt dem Kontrollzentrum am nächsten, die
+         * Bögen vom Gras grün-gelb gefärbt; Bündel 3 / 0,6 war nur 1–2 px dünn, Bündel 0,5 ein Ring um die
+         * ganze Kante. Messschalter --ef glanzlicht / --ef glanzbuendel; Band [GLANZLICHT_BAND_DP] wie die
+         * Vorlage (glareRange 30, Hardness 20).
          */
-        const val GLANZLICHT = 0.6f
-        const val GLANZLICHT_BUENDEL = 3f
+        const val GLANZLICHT = 1f
+        const val GLANZLICHT_BUENDEL = 1f
         private const val GLANZLICHT_BAND_DP = 6.5f
 
         @JvmStatic
