@@ -184,7 +184,8 @@ object LiBewegung {
      * Geschwindigkeit stößt den Zustand m an; die Fläche dehnt sich in Bewegungsrichtung und wird flacher, beim
      * Abbremsen staucht sie sich und wölbt sich auf. [schritt] mit der aktuellen Geschwindigkeit (dp/s) je Bild.
      */
-    class GelFlex(private val empfindlichkeit: Float = 1f / 4000f) {
+    class GelFlex(private val empfindlichkeit: Float = 1f / 400f) {
+        // [empfindlichkeit]: Stoß auf m je dp/s Geschwindigkeitsänderung – noch nicht am iPhone geeicht
         private val m = FederWert(FLEX)
         private val glatt = FederWert(FLEX_GLAETTUNG)
         private var letztes = 0f
@@ -200,7 +201,7 @@ object LiBewegung {
             gemittelt += (geschwindigkeitDp - gemittelt) * a
             val aenderung = gemittelt - letztes
             letztes = gemittelt
-            m.stoss(aenderung * empfindlichkeit / dtSek.coerceAtLeast(1e-3f) * dtSek)
+            m.stoss(aenderung * empfindlichkeit)
             m.schritt(dtSek)
             if (kotlin.math.abs(m.wert) > FLEX_GRENZE) m.setze(m.wert.coerceIn(-FLEX_GRENZE, FLEX_GRENZE))
             glatt.ziel = m.wert

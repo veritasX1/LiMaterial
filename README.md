@@ -10,7 +10,8 @@ Ein Element nennt nur seine Stufe. Alle Werte (Radius, Sättigung, Tönung hell 
   - `LiMaterial`: Stufen, `aufloesen(context)` → `Aussehen`, dazu `LiMaterial.Hintergrund` für die Vollbild-Unschärfe hinter Ordner und Menü.
   - `LiMaterialRegel`: Unschärfe möglich ja oder nein (`isCrossWindowBlurEnabled`: Energiesparen, Bedienungshilfe, Systemschalter), Beobachter, Messschalter `erzwingeErsatz`.
   - `LiMaterialEffekt`: `renderEffect` (Bewegtes dahinter), `fensterUnschaerfe` (Tastatur), `hinterFensterUnschaerfe` (Dialogfenster).
-- `compose/src`: `Modifier.liMaterial(stufe, shape, hintergrund)`.
+  - `LiBewegung`: Federn und Maße der Liquid-Glass-Bewegungen (LiLaunch 64408216), `FederWert` und `GelFlex` für View-Apps.
+- `compose/src`: `Modifier.liMaterial(stufe, shape, hintergrund)`, `Modifier.liDruecken()` (Anschwellen und Licht unter dem Finger), `Feder.spec()`.
 
 Das vorab unscharfe Hintergrundbild bleibt in LiLaunch (`LiWallpaper`, `BackdropPainter`), weil es den Launcher braucht.
 
