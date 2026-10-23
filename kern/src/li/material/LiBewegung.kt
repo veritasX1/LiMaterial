@@ -19,8 +19,12 @@ package li.material
 
 import android.animation.ValueAnimator
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 /**
  * Bewegungen von Liquid Glass, gemeinsam für alle Li-Apps (LiLaunch 64408216, Olaf 23.10.: „die animationen ziehen
@@ -108,7 +112,11 @@ object LiBewegung {
     const val FLEX_FLACHER = 0.40f
     const val FLEX_BAUCHIGER = 0.28f
     const val FLEX_DRIFT_DP = -14.8f
-    const val FLEX_MITTELUNG_MS = 20L
+    const val FLEX_MITTELUNG_MS = 20f
+    /** Stoß auf m je dp/s Geschwindigkeitsänderung (Liquidum, an UIKit über neun Gesten geeicht). */
+    const val FLEX_STOSS = 0.0173f
+    /** Bis hier flacht die Linse linear ab, darüber weich bis [FLEX_FLACHER]. */
+    const val FLEX_KNIE = 0.3f
 
     /**
      * Bewegung reduzieren: Android kennt nur „Animationen entfernen“ (Animator-Dauer 0). Dann kein Heben, Anschwellen,
@@ -118,13 +126,14 @@ object LiBewegung {
 
     /**
      * Ein Wert an einer Feder, ohne Framework: [schritt] je Bild (für View-Apps; Compose nimmt `spring()`).
-     * Rechnet die geschlossene Lösung der gedämpften Schwingung, daher bildratenunabhängig und stabil.
+     * Rechnet die geschlossene Lösung der gedämpften Schwingung, daher bildratenunabhängig und stabil (wie
+     * Liquidum `GlassSpring`, Kreisfrequenz 2π/Antwort). [toleranz] in Einheiten des Werts: so nah am Ziel ruht er.
      */
-    class FederWert(var feder: Feder, start: Float = 0f) {
+    class FederWert(var feder: Feder, start: Float = 0f, private val toleranz: Float = 1e-3f) {
         var wert = start
             private set
+        /** Einheiten je Sekunde. */
         var tempo = 0f
-            private set
         var ziel = start
 
         fun setze(w: Float) {
@@ -138,88 +147,114 @@ object LiBewegung {
             tempo += geschwindigkeit
         }
 
-        val ruht: Boolean get() = kotlin.math.abs(wert - ziel) < 1e-3f && kotlin.math.abs(tempo) < 1e-2f
+        /** Springt ohne Halt weiter: Wert und Tempo bleiben, das Ziel wechselt (Feder umkonfigurieren mit [feder]). */
+        fun versetze(w: Float) {
+            wert = w
+        }
+
+        val ruht: Boolean get() = abs(wert - ziel) <= toleranz && abs(tempo) <= toleranz * 10f
 
         fun schritt(dtSek: Float): Float {
             if (dtSek <= 0f) return wert
-            val w0 = sqrt(feder.steifigkeit.toDouble())
+            if (ruht) {
+                setze(ziel)
+                return wert
+            }
+            val w0 = 2.0 * PI / feder.antwort
             val z = feder.daempfung.toDouble()
             val x0 = (wert - ziel).toDouble()
             val v0 = tempo.toDouble()
             val t = dtSek.toDouble()
             val x: Double
             val v: Double
-            if (z < 1.0) {
-                val wd = w0 * sqrt(1 - z * z)
-                val a = x0
-                val b = (v0 + z * w0 * x0) / wd
-                val e = exp(-z * w0 * t)
-                val c = kotlin.math.cos(wd * t)
-                val s = kotlin.math.sin(wd * t)
-                x = e * (a * c + b * s)
-                v = e * ((-z * w0) * (a * c + b * s) + (-a * wd * s + b * wd * c))
-            } else if (z == 1.0) {
+            if (abs(z - 1.0) < 1e-4) {
+                // kritisch gedämpft (UIKit-Werte liegen auf Rundungsweite bei 1)
                 val b = v0 + w0 * x0
                 val e = exp(-w0 * t)
                 x = e * (x0 + b * t)
                 v = e * (b - w0 * (x0 + b * t))
+            } else if (z < 1.0) {
+                val wd = w0 * sqrt(1 - z * z)
+                val b = (v0 + z * w0 * x0) / wd
+                val e = exp(-z * w0 * t)
+                val c = cos(wd * t)
+                val sn = sin(wd * t)
+                x = e * (x0 * c + b * sn)
+                v = e * (-z * w0 * (x0 * c + b * sn) + wd * (b * c - x0 * sn))
             } else {
                 val r = w0 * sqrt(z * z - 1)
                 val r1 = -z * w0 + r
                 val r2 = -z * w0 - r
-                val c2 = (r1 * x0 - v0) / (r1 - r2)
+                val c2 = (v0 - r1 * x0) / (r2 - r1)
                 val c1 = x0 - c2
-                x = c1 * exp(r1 * t) + c2 * exp(r2 * t)
-                v = c1 * r1 * exp(r1 * t) + c2 * r2 * exp(r2 * t)
+                val e1 = exp(r1 * t)
+                val e2 = exp(r2 * t)
+                x = c1 * e1 + c2 * e2
+                v = c1 * r1 * e1 + c2 * r2 * e2
             }
             wert = (ziel + x).toFloat()
             tempo = v.toFloat()
-            if (ruht) setze(ziel)
             return wert
         }
     }
 
     /**
-     * Gel-Flex (Apple: „gel-like flexibility … as it moves in tandem with your interaction“): Jede Änderung der
-     * Geschwindigkeit stößt den Zustand m an; die Fläche dehnt sich in Bewegungsrichtung und wird flacher, beim
-     * Abbremsen staucht sie sich und wölbt sich auf. [schritt] mit der aktuellen Geschwindigkeit (dp/s) je Bild.
+     * Gel-Flex (Apple: „gel-like flexibility … as it moves in tandem with your interaction“), Modell nach Liquidum:
+     * Jede Änderung der Geschwindigkeit auf dem Bildschirm, über 20 ms geglättet, stößt den Zustand m an, der auf
+     * [FLEX] zurückfedert. m (±[FLEX_GRENZE]) setzt Breite × (1 + 0,6 m), Höhe 1 − m (ab 0,3 weich bis höchstens
+     * 40 % flacher) bzw. bis 28 % bauchiger, Versatz −14,8 m dp; die Ausgabe folgt auf [FLEX_GLAETTUNG].
+     * Die Fläche dehnt sich in Bewegungsrichtung und wird flacher, beim Bremsen staucht und wölbt sie sich.
      */
-    class GelFlex(private val empfindlichkeit: Float = 1f / 400f) {
-        // [empfindlichkeit]: Stoß auf m je dp/s Geschwindigkeitsänderung – noch nicht am iPhone geeicht
-        private val m = FederWert(FLEX)
-        private val glatt = FederWert(FLEX_GLAETTUNG)
-        private var letztes = 0f
-        private var gemittelt = 0f
+    class GelFlex {
+        private val m = FederWert(FLEX, 0f, 1e-5f)
+        private val x = FederWert(FLEX_GLAETTUNG, 1f, 1e-5f)
+        private val y = FederWert(FLEX_GLAETTUNG, 1f, 1e-5f)
+        private val versatz = FederWert(FLEX_GLAETTUNG, 0f, 1e-3f)
+        private var geglaettet = 0f
+        private var letzterStoss = 0f
 
-        /** Zustand m in [−FLEX_GRENZE, FLEX_GRENZE]. */
-        val wert: Float get() = glatt.wert
+        /** Zustand m. */
+        val wert: Float get() = m.wert
+        /** Breitenfaktor in Bewegungsrichtung. */
+        val breite: Float get() = x.wert
+        /** Höhenfaktor quer dazu. */
+        val hoehe: Float get() = y.wert
+        /** Versatz in Bewegungsrichtung (dp). */
+        val drift: Float get() = versatz.wert
+        val ruht: Boolean get() = m.ruht && x.ruht && y.ruht && versatz.ruht
 
-        fun schritt(dtSek: Float, geschwindigkeitDp: Float): Float {
-            if (dtSek <= 0f) return wert
-            // Geschwindigkeit über ≈ 20 ms glätten, die Änderung ist der Impuls
-            val a = (dtSek * 1000f / FLEX_MITTELUNG_MS).coerceIn(0f, 1f)
-            gemittelt += (geschwindigkeitDp - gemittelt) * a
-            val aenderung = gemittelt - letztes
-            letztes = gemittelt
-            m.stoss(aenderung * empfindlichkeit)
-            m.schritt(dtSek)
-            if (kotlin.math.abs(m.wert) > FLEX_GRENZE) m.setze(m.wert.coerceIn(-FLEX_GRENZE, FLEX_GRENZE))
-            glatt.ziel = m.wert
-            return glatt.schritt(dtSek)
+        /**
+         * Rückt um [dtSek] weiter; [geschwindigkeitDp] = Tempo der Fläche auf dem Bildschirm (dp/s). Bei
+         * [reduziert] kein Stoß (Bewegung reduzieren).
+         */
+        fun schritt(dtSek: Float, geschwindigkeitDp: Float, reduziert: Boolean = false) {
+            if (dtSek <= 0f) return
+            // in Scheiben von höchstens 4 ms, damit der Flex der Beschleunigung eng folgt
+            val scheiben = maxOf(1, kotlin.math.ceil(dtSek / 0.004f).toInt())
+            val h = dtSek / scheiben
+            repeat(scheiben) {
+                val mm = m.wert.coerceIn(-FLEX_GRENZE, FLEX_GRENZE)
+                m.ziel = 0f
+                x.ziel = 1f + FLEX_BREITE * mm
+                y.ziel = if (mm >= 0f) 1f - abflachen(mm) else 1f + FLEX_BAUCHIGER * tanh(-mm / FLEX_BAUCHIGER)
+                versatz.ziel = FLEX_DRIFT_DP * mm
+                m.schritt(h); x.schritt(h); y.schritt(h); versatz.schritt(h)
+                geglaettet += (geschwindigkeitDp - geglaettet) * (1f - exp(-h / (FLEX_MITTELUNG_MS / 1000f)))
+                if (!reduziert) m.tempo += FLEX_STOSS * (geglaettet - letzterStoss)
+                letzterStoss = geglaettet
+            }
         }
 
-        /** Breitenfaktor in Bewegungsrichtung. */
-        val breite: Float get() = 1f + FLEX_BREITE * wert
-        /** Höhenfaktor: flacher beim Beschleunigen, bauchiger beim Bremsen. */
-        val hoehe: Float get() = (1f - wert).coerceIn(1f - FLEX_FLACHER, 1f + FLEX_BAUCHIGER)
-        /** Versatz in Bewegungsrichtung (dp). */
-        val drift: Float get() = FLEX_DRIFT_DP * wert
-
         fun ruhe() {
-            m.setze(0f)
-            glatt.setze(0f)
-            letztes = 0f
-            gemittelt = 0f
+            m.setze(0f); x.setze(1f); y.setze(1f); versatz.setze(0f)
+            geglaettet = 0f
+            letzterStoss = 0f
+        }
+
+        private fun abflachen(mm: Float): Float {
+            if (mm <= FLEX_KNIE) return mm
+            val raum = FLEX_FLACHER - FLEX_KNIE
+            return FLEX_KNIE + raum * tanh((mm - FLEX_KNIE) / raum)
         }
     }
 }

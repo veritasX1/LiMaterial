@@ -55,9 +55,10 @@ fun Modifier.liDruecken(form: Shape? = null, licht: Boolean = true): Modifier = 
     val dichte = LocalDensity.current
     val skala = remember { Animatable(1f) }
     val leuchten = remember { Animatable(0f) }
-    val weite = remember { Animatable(1f) }
+    val weite = remember { Animatable(0f) }
     val stelle = remember { floatArrayOf(0f, 0f) }
-    val radius = with(dichte) { (LiBewegung.LICHT_SCHEIBE_DP / 2f + LiBewegung.LICHT_UNSCHAERFE_DP).dp.toPx() }
+    val scheibe = with(dichte) { LiBewegung.LICHT_SCHEIBE_DP.dp.toPx() }
+    val unschaerfe = with(dichte) { LiBewegung.LICHT_UNSCHAERFE_DP.dp.toPx() }
     this
         .pointerInput(Unit) {
             coroutineScope {
@@ -69,7 +70,7 @@ fun Modifier.liDruecken(form: Shape? = null, licht: Boolean = true): Modifier = 
                         stelle[1] = finger.position.y
                         launch { skala.animateTo(LiBewegung.SCHWELLEN_FAKTOR, LiBewegung.ANSCHWELLEN.spec()) }
                         if (licht) launch {
-                            weite.snapTo(1f)
+                            weite.snapTo(0f)
                             leuchten.animateTo(1f, LiBewegung.LICHT_AN.spec())
                         }
                         // bis alle Finger oben sind; das Licht folgt dem Finger
@@ -81,7 +82,7 @@ fun Modifier.liDruecken(form: Shape? = null, licht: Boolean = true): Modifier = 
                         launch { skala.animateTo(1f, LiBewegung.ABSCHWELLEN.spec()) }
                         if (licht) {
                             launch { leuchten.animateTo(0f, LiBewegung.LICHT_AUS.spec()) }
-                            launch { weite.animateTo(LiBewegung.LICHT_AUS_WACHSTUM, LiBewegung.LICHT_AUSBREITEN.spec()) }
+                            launch { weite.animateTo(LiBewegung.LICHT_AUS_WACHSTUM - 1f, LiBewegung.LICHT_AUSBREITEN.spec()) }
                         }
                     }
                 }
@@ -95,11 +96,11 @@ fun Modifier.liDruecken(form: Shape? = null, licht: Boolean = true): Modifier = 
             drawContent()
             val a = leuchten.value
             if (a > 0.001f) {
-                // weiße Scheibe 93 dp mit 46,5 dp Unschärfe ≈ radialer Verlauf; beim Verklingen bis 4-fach weiter,
-                // die Deckkraft verteilt sich dabei auf die Fläche
+                // weiße Scheibe 93 dp mit 46,5 dp Unschärfe ≈ radialer Verlauf. Beim Verklingen breitet sie sich auf das
+                // Vierfache aus, bei halber Deckkraft (Liquidum: Größe 93 (1 + a), α 0,2845 · Druck · (1 − min(a, 1)/2))
                 val w = weite.value
-                val r = radius * (1f + (w - 1f) * 0.5f)
-                val alpha = LiBewegung.LICHT_ALPHA * a / w
+                val r = scheibe * (1f + w) / 2f + unschaerfe
+                val alpha = LiBewegung.LICHT_ALPHA * a * (1f - w.coerceIn(0f, 1f) / 2f)
                 val umriss = form?.let { Path().apply { addOutline(it.createOutline(size, layoutDirection, this@drawWithContent)) } }
                 if (umriss != null) clipPath(umriss) { licht(stelle, r, alpha) } else licht(stelle, r, alpha)
             }
