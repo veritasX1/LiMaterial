@@ -228,8 +228,10 @@ enum class LiGlas(
     fun schichten(dunkel: Boolean): LiMaterial.Rezept? {
         // Klare Füllung nur für Glas ohne Schrift (Dock, Ordner, Widget-Platte); Blätter, Menüs und Knöpfe mit
         // Schrift brauchen ihre Füllung für die Lesbarkeit (6d191e64: „Bearbeiten“ schwarz auf dunklem Bild)
-        val faktor = if (this != DOCK && this != ORDNER && this != CLEAR) 1f
-        else if (debugFuellung >= 0f) debugFuellung else FUELLUNG_FAKTOR
+        val faktor = (if (this != DOCK && this != ORDNER && this != CLEAR) 1f
+        else if (debugFuellung >= 0f) debugFuellung else FUELLUNG_FAKTOR) *
+            // Glas-Regler „Klar … Getönt“ (9a3df121) mit Kyants Glas
+            (if (kyant) LiGlasKyant.toenungFaktor() else 1f)
         (if (dunkel) schichtenDunkel else schichtenHell)?.let { it.alphaFaktor = faktor; return it }
         val farbe = fuellung(dunkel)
         val rezept = if (farbe == 0) null else if (dunkel) einfachDunkel else einfachHell
@@ -244,10 +246,12 @@ enum class LiGlas(
      * Kyants Werte für diese Stufe: Knöpfe und klares Glas wie Kyants Knöpfe, alle größeren Flächen (Dock wie
      * Kyants Tableiste, Ordner, Menüs, Widgets) wie Kyants große Flächen – hell mit stärkerer Unschärfe.
      */
-    fun kyantWerte(dunkel: Boolean): LiGlasKyant.Werte = when (this) {
-        KLEIN, CLEAR -> LiGlasKyant.KLEIN
-        else -> if (dunkel) LiGlasKyant.GROSS_DUNKEL else LiGlasKyant.GROSS_HELL
-    }
+    fun kyantWerte(dunkel: Boolean): LiGlasKyant.Werte = LiGlasKyant.nachRegler(
+        when (this) {
+            KLEIN, CLEAR -> LiGlasKyant.KLEIN
+            else -> if (dunkel) LiGlasKyant.GROSS_DUNKEL else LiGlasKyant.GROSS_HELL
+        },
+    )
 
     companion object {
         /** Nur zum Messen (DEBUG_FOLDER --ef linse/--ef staerke): Linsenbreite/-stärke in dp für alle Stufen, 0 = Stufe. */

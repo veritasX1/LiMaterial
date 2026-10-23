@@ -237,6 +237,30 @@ class LiGlasKyant(private val dichte: Float) {
     fun schattenYPx(w: Werte): Float = px(w.schattenDp) / 6f
 
     companion object {
+        /**
+         * Glas-Regler „Klar … Getönt“ wie iOS 27 (LiLaunch 9a3df121, Olaf 23.10.: „man kann in ios27 den
+         * frost/transparenz per regler einstellen“): ein Wert für Frost und Tönung, systemweit. 0 = klar,
+         * 0,5 = Kyants Werte (Mittelstellung), 1 = getönt. Die Endwerte ([frostFaktor], [toenungFaktor]) sind
+         * vorläufig, bis Michelle sie am iPhone mit iOS 27 gemessen hat; noch kein Regler in der Oberfläche.
+         * Wer den Wert ändert, muss vorab unscharfe Fassungen neu rechnen (LiLaunch: LiWallpaper.glasReglerSetzen).
+         */
+        @JvmStatic
+        @Volatile
+        var regler = 0.5f
+
+        /** Faktor auf Kyants Unschärfe: 0 bei klar, 1 in der Mitte, 2 bei getönt (vorläufig, linear). */
+        @JvmStatic
+        fun frostFaktor(r: Float = regler): Float = 2f * r.coerceIn(0f, 1f)
+
+        /** Faktor auf die Deckkraft der Tönung: 0,25 bei klar, 1 in der Mitte, 1,75 bei getönt (vorläufig). */
+        @JvmStatic
+        fun toenungFaktor(r: Float = regler): Float = 0.25f + 1.5f * r.coerceIn(0f, 1f)
+
+        /** [w] nach dem Regler [r]: Unschärfe skaliert, Brechung, Glanz und Schatten bleiben. */
+        @JvmStatic
+        fun nachRegler(w: Werte, r: Float = regler): Werte =
+            if (r == 0.5f) w else w.copy(unschaerfeDp = w.unschaerfeDp * frostFaktor(r))
+
         /** Skia: σ = 0,57735 · Radius + 0,5 (BlurMaskFilter und RenderEffect.createBlurEffect rechnen so). */
         const val BLUR_SIGMA_FAKTOR = 0.57735f
 
