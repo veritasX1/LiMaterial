@@ -628,7 +628,7 @@ enum class LiGlas(
         }
 
         /** [scharf]: schärfere Fassung für den Rand (radialer Frost), null = überall [inhalt]. */
-        /** [einfach]: in Bewegung ohne Farbsaum (eine Abtastung je Pixel statt drei), siehe BackdropPainter. */
+        /** [einfach]: in Bewegung ohne Farbsaum und Rand-Frost (eine Abtastung je Pixel statt bis zu 27), siehe BackdropPainter. */
         @JvmOverloads
         fun linse(
             context: Context,
@@ -662,7 +662,9 @@ enum class LiGlas(
             linsenShader.setFloatUniform("kurvePt", LINSENKURVE_PT)
             // pt der Tabelle → px: Band in px je 11,6 pt, damit --ef bandpt die ganze Kurve mitnimmt
             linsenShader.setFloatUniform("kurveSkala", kurveBand / LINSENKURVE_BAND_PT)
-            linsenShader.setFloatUniform("bandFrost", if (debugBandFrost >= 0f) debugBandFrost else BAND_FROST)
+            // In Bewegung ohne Rand-Frost: weich() tastet sonst je Pixel im Band 9-mal statt einmal ab – beim
+            // Blättern zeichnen alle Ordner und Widgets jedes Bild neu (Zittern, Olaf 23.10.)
+            linsenShader.setFloatUniform("bandFrost", if (einfach) 0f else if (debugBandFrost >= 0f) debugBandFrost else BAND_FROST)
             linsenShader.setFloatUniform("bandFlach", if (debugBandFlach >= 0f) debugBandFlach else BAND_FLACH_PT)
             linsenShader.setFloatUniform("saumAus", if (debugSaumAus >= 0f) debugSaumAus else SAUM_AUS_PT)
             val lupe = if (debugLupe >= 0f) debugLupe else if (kurve) 0f else LUPE
