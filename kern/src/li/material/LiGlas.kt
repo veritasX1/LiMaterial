@@ -291,6 +291,26 @@ enum class LiGlas(
         const val LUPE = 0.04f
         const val FUNKELN = 0.4f
 
+        /**
+         * Glanzlicht aus der Farbe dahinter (Michelle 23.10., Vorlage liquid-glass-studio, MIT © Charles Yin):
+         * an zwei gegenüberliegenden Ecken längs der Achse −45° (oben links, Gegenseite 80 %), Farbe des
+         * gebrochenen Grunds in LCH aufgehellt (+150) und gesättigt (+30) statt weiß – wie die kleinen
+         * Glanzbögen am iPhone-Kontrollzentrum. [GLANZLICHT_BUENDEL] bündelt zur Ecke hin (Vorlage ≈ 1,1,
+         * damit glänzen die geraden Kanten fast halb so hell wie die Ecken). Messschalter --ef glanzlicht
+         * / --ef glanzbuendel; Band [GLANZLICHT_BAND_DP] wie die Vorlage (glareRange 30, Hardness 20).
+         */
+        const val GLANZLICHT = 0.6f
+        const val GLANZLICHT_BUENDEL = 3f
+        private const val GLANZLICHT_BAND_DP = 6.5f
+
+        @JvmStatic
+        @Volatile
+        var debugGlanzlicht = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugGlanzBuendel = -1f
+
         @JvmStatic
         @Volatile
         var debugStaerkeZuFase = -1f
@@ -426,6 +446,9 @@ enum class LiGlas(
         private const val LICHT_Y = -0.89f
         private const val LICHT_SEITE_X = -0.97f
         private const val LICHT_SEITE_Y = -0.24f
+
+        /** Achse des Glanzlichts: −45° der Vorlage, oben links (Bildschirmkoordinaten). */
+        private const val GLANZ_ACHSE = -0.70710678f
     }
 
     /**
@@ -518,6 +541,13 @@ enum class LiGlas(
                 "farbsaum",
                 if (einfach) 0f else if (debugFarbsaum >= 0f) debugFarbsaum else glas.farbsaum,
             )
+            // Glanzlicht folgt wie die Lichtkante der Neigung des Geräts (lichtDrehung)
+            val c = kotlin.math.cos(lichtDrehung)
+            val sn = kotlin.math.sin(lichtDrehung)
+            linsenShader.setFloatUniform("glanzAchse", GLANZ_ACHSE * (c - sn), GLANZ_ACHSE * (sn + c))
+            linsenShader.setFloatUniform("glanzlicht", if (debugGlanzlicht >= 0f) debugGlanzlicht else GLANZLICHT)
+            linsenShader.setFloatUniform("glanzBuendel", if (debugGlanzBuendel >= 0f) debugGlanzBuendel else GLANZLICHT_BUENDEL)
+            linsenShader.setFloatUniform("glanzBand", LiMaterial.dp(context, GLANZLICHT_BAND_DP))
             return linsenShader
         }
 
@@ -752,7 +782,50 @@ uniform float farbsaum;
 uniform float richtung;
 uniform float woelbung;
 uniform float lupe;
+uniform float2 glanzAchse;
+uniform float glanzlicht;
+uniform float glanzBuendel;
+uniform float glanzBand;
 $FORM_AGSL
+// sRGB ↔ CIE-Lab (D65) für das Glanzlicht, nach liquid-glass-studio lib/color.glsl
+float zuLinear(float a) { return a > 0.04045 ? pow((a + 0.055) / 1.055, 2.4) : a / 12.92; }
+float zuSrgb(float a) { return a <= 0.0031308 ? 12.92 * a : 1.055 * pow(a, 0.41666666666) - 0.055; }
+float labF(float x) { return x > 0.00885645167 ? pow(x, 0.333333333) : 7.78703703704 * x + 0.13793103448; }
+float labFi(float x) { return x > 0.206897 ? x * x * x : 0.12841854934 * (x - 0.137931034); }
+float3 zuLab(float3 c) {
+    float3 l = float3(zuLinear(c.r), zuLinear(c.g), zuLinear(c.b));
+    float fx = labF(dot(l, float3(0.4124, 0.3576, 0.1805)) / 0.95045592705);
+    float fy = labF(dot(l, float3(0.2126, 0.7152, 0.0722)));
+    float fz = labF(dot(l, float3(0.0193, 0.1192, 0.9505)) / 1.08905775076);
+    return float3(116.0 * fy - 16.0, 500.0 * (fx - fy), 200.0 * (fy - fz));
+}
+float3 ausLab(float3 lab) {
+    float fy = (lab.x + 16.0) / 116.0;
+    float3 x = float3(0.95045592705 * labFi(fy + lab.y / 500.0), labFi(fy), 1.08905775076 * labFi(fy - lab.z / 200.0));
+    float3 l = float3(
+        dot(x, float3(3.2406255, -1.537208, -0.4986286)),
+        dot(x, float3(-0.9689307, 1.8757561, 0.0415175)),
+        dot(x, float3(0.0557101, -0.2040211, 1.0569959)));
+    return clamp(float3(zuSrgb(l.r), zuSrgb(l.g), zuSrgb(l.b)), 0.0, 1.0);
+}
+// Glanzlicht an zwei gegenüberliegenden Ecken längs [glanzAchse], Farbe aus dem Grund (LCH +150 / +30)
+half4 glanzlichtAuf(half4 o, float2 p, float2 h, float tiefe) {
+    if (glanzlicht <= 0.0 || tiefe >= glanzBand || o.a <= 0.0) return o;
+    float c = dot(aussen(p, h, ecke), glanzAchse);
+    float winkel = clamp(pow(c * c, glanzBuendel) * 1.2 * (c < 0.0 ? 0.8 : 1.0) * glanzlicht, 0.0, 1.0);
+    // Vorlage: (1,2 − Tiefe/Band·1,2)^5 – voll bis gut 1 dp, nach 6,5 dp aus
+    float geo = clamp(pow(1.2 * (1.0 - max(tiefe, 0.0) / glanzBand), 5.0), 0.0, 1.0);
+    float m = winkel * geo;
+    if (m <= 0.0) return o;
+    float3 farbe = float3(o.rgb) / float(o.a);
+    float3 lab = zuLab(farbe);
+    float chroma = length(lab.yz);
+    // Chroma +30 nur auf Farbe: auf Grau hat der Farbton keine Richtung (Vorlage: dann Rosa, Annahme)
+    float zuwachs = 30.0 * m * smoothstep(0.0, 8.0, chroma);
+    lab.yz *= chroma > 0.001 ? (chroma + zuwachs) / chroma : 1.0;
+    lab.x = min(lab.x + 150.0 * m, 120.0);
+    return half4(half3(mix(farbe, ausLab(lab), m) * float(o.a)), o.a);
+}
 half4 main(float2 xy) {
     float2 h = (flaeche.zw - flaeche.xy) * 0.5;
     float2 p = xy - (flaeche.xy + h);
@@ -783,7 +856,7 @@ half4 main(float2 xy) {
     float w = 1.0 - radial * min(dot(q, q), 1.0);
     half4 g = inhalt.eval(xy + d);
     if (radial > 0.0) g = mix(scharf.eval(xy + d), g, w);
-    if (farbsaum <= 0.0 || (rand.x == 0.0 && rand.y == 0.0)) return g;
+    if (farbsaum <= 0.0 || (rand.x == 0.0 && rand.y == 0.0)) return glanzlichtAuf(g, p, h, tiefe);
     float2 dr = d + rand * farbsaum;
     float2 db = d - rand * farbsaum;
     half4 r = inhalt.eval(xy + dr);
@@ -792,7 +865,7 @@ half4 main(float2 xy) {
         r = mix(scharf.eval(xy + dr), r, w);
         b = mix(scharf.eval(xy + db), b, w);
     }
-    return half4(r.r, g.g, b.b, g.a);
+    return glanzlichtAuf(half4(r.r, g.g, b.b, g.a), p, h, tiefe);
 }
 """
 
