@@ -325,6 +325,15 @@ enum class LiGlas(
         @Volatile
         var debugSnellius = -1f
 
+        /**
+         * Nur zum Eichen (DEBUG_FOLDER --ef glassat): Sättigungsfaktor auf den Ausschnitt unter dem Glas,
+         * < 0 = Rezept der Stufe. Michelle 23.10.: Widget über Himmel Chroma 58 statt 97 – die Abdunklung
+         * nimmt Farbe mit, am iPhone bleiben die Farben.
+         */
+        @JvmStatic
+        @Volatile
+        var debugSaettigung = -1f
+
         @JvmStatic
         @Volatile
         var debugStaerkeZuFase = -1f
