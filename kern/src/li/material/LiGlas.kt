@@ -336,6 +336,33 @@ enum class LiGlas(
         var debugRandExpo = -1f
 
         /**
+         * Brechungskurve aus Olafs Blender-Sehtest (23.10., Runde 8 Tafel 5, „5 ist es“; Michelle,
+         * ~/Team/Michelle/blender/SOLLWERTE.md): Cycles-Render einer Glasplatte 60 pt, Superellipse n 5,
+         * Kantenrundung 11,6 pt, Brechzahl 1,65. Abgetastet wird **nach innen** entlang der Innennormale,
+         * Versatz in pt bei Tiefe 0, 1, … 11 und 11,6 pt von der Kante (bei 0 auf 60 pt begrenzt, dort
+         * Totalreflexion). Die Mitte bleibt 1:1 (keine Wölbung, keine Lupe), Farbsaum 0,02 nur im Band,
+         * kein Flächenglanz. Ab Werk an; Messschalter --ef linsenkurve 0/1, --ef bandpt (Band in pt,
+         * die Kurve skaliert mit).
+         */
+        const val LINSENKURVE = true
+        const val LINSENKURVE_BAND_PT = 11.6f
+        const val LINSENKURVE_FARBSAUM = 0.02f
+        private val LINSENKURVE_PT = floatArrayOf(
+            60f, 44.7f, 30.2f, 23.5f, 18.9f, 16.4f, 13.3f, 10.6f, 8.1f, 5.8f, 3.5f, 1.5f, 0f,
+        )
+
+        @JvmStatic
+        @Volatile
+        var debugLinsenkurve = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugBandPt = -1f
+
+        @JvmStatic
+        fun linsenkurve(): Boolean = if (debugLinsenkurve >= 0f) debugLinsenkurve > 0f else LINSENKURVE
+
+        /**
          * Nur zum Prüfen (DEBUG_FOLDER --ef fingerstaerke 0–1, --ef fingerx / --ef fingery als Anteil der
          * Fläche 0–1): fester Lichtfleck der Berührung auf jeder Glasfläche, < 0 = aus (Michelle 23.10.:
          * ein kurzer Druck lässt sich per adb nicht fotografieren).
@@ -343,6 +370,21 @@ enum class LiGlas(
         @JvmStatic
         @Volatile
         var debugFingerStaerke = -1f
+
+        /**
+         * Nur zum Eichen (DEBUG_FOLDER --ef eckform): Ecken als Superellipse mit Exponent n (> 2) statt
+         * Kreisbogen – stetige Krümmung, kein Knick im Glanz (Michelle/Olaf 23.10., Sehtest n = 4/5/8);
+         * ≤ 2 = Kreis wie bisher. Gilt für Umriss (LiEcke.superellipse), Linse, Glanz, Schatten und Burn
+         * gleich; Kapseln bleiben rund.
+         */
+        @JvmStatic
+        @Volatile
+        var debugEckform = -1f
+
+        /** Eckform für eine Fläche mit Ecke [ecke] und halber kürzerer Seite [halb]: 0 = Kreis. */
+        @JvmStatic
+        fun eckform(ecke: Float, halb: Float): Float =
+            if (debugEckform > 2f && ecke < halb - 0.5f) debugEckform else 0f
 
         @JvmStatic
         @Volatile
@@ -579,16 +621,25 @@ enum class LiGlas(
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             linsenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             linsenShader.setFloatUniform("ecke", ecke)
+            linsenShader.setFloatUniform("eckform", eckform(ecke, min(flaeche.width(), flaeche.height()) / 2f))
             val linseDp = if (debugLinseDp > 0f) debugLinseDp else glas.linseDp
             val staerkeDp = if (debugStaerkeDp > 0f) debugStaerkeDp else glas.staerkeDp
             // Begrenzt durch die halbe kürzere Seite, nicht durch den Eckenradius: Bis 60c75c8 war das Band
             // auf Ordnersymbol, Widget und Kacheln (kleine Ecke) nur wenige dp breit (Michelle, e5f3627c)
             val halb = min(flaeche.width(), flaeche.height()) / 2f
-            val band = fase(context, halb)
+            val kurve = linsenkurve()
+            val kurveBand = min(LiMaterial.dp(context, if (debugBandPt > 0f) debugBandPt else LINSENKURVE_BAND_PT), halb)
+                .coerceAtLeast(1f)
+            val band = if (kurve) kurveBand else fase(context, halb)
             linsenShader.setFloatUniform("linse", band)
-            linsenShader.setFloatUniform("lupe", if (debugLupe >= 0f) debugLupe else LUPE)
+            linsenShader.setFloatUniform("kurve", if (kurve) 1f else 0f)
+            linsenShader.setFloatUniform("kurvePt", LINSENKURVE_PT)
+            // pt der Tabelle → px: Band in px je 11,6 pt, damit --ef bandpt die ganze Kurve mitnimmt
+            linsenShader.setFloatUniform("kurveSkala", kurveBand / LINSENKURVE_BAND_PT)
+            val lupe = if (debugLupe >= 0f) debugLupe else if (kurve) 0f else LUPE
+            linsenShader.setFloatUniform("lupe", lupe)
             linsenShader.setFloatUniform("richtung", if (debugInnen) -1f else 1f)
-            val woelbung = if (debugWoelbung >= 0f) debugWoelbung else WOELBUNG
+            val woelbung = if (debugWoelbung >= 0f) debugWoelbung else if (kurve) 0f else WOELBUNG
             val groesse = sqrt(LiMaterial.dp(context, WOELBUNG_BEZUG_DP) / halb.coerceAtLeast(1f)).coerceIn(0.4f, 2f)
             linsenShader.setFloatUniform("woelbung", woelbung * groesse)
             // Dickes Glas (58b4ac27): Verschiebung im Verhältnis zur Fase, damit der Rand den Inhalt von außen
@@ -598,7 +649,7 @@ enum class LiGlas(
             linsenShader.setFloatUniform("staerke", staerkePx)
             linsenShader.setFloatUniform(
                 "farbsaum",
-                if (einfach) 0f else if (debugFarbsaum >= 0f) debugFarbsaum else glas.farbsaum,
+                if (einfach) 0f else if (debugFarbsaum >= 0f) debugFarbsaum else if (kurve) LINSENKURVE_FARBSAUM else glas.farbsaum,
             )
             // Glanzlicht folgt wie die Lichtkante der Neigung des Geräts (lichtDrehung)
             val c = kotlin.math.cos(lichtDrehung)
@@ -708,6 +759,7 @@ enum class LiGlas(
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             schattenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top + y, flaeche.right, flaeche.bottom + y)
             schattenShader.setFloatUniform("ecke", ecke)
+            schattenShader.setFloatUniform("eckform", eckform(ecke, min(flaeche.width(), flaeche.height()) / 2f))
             schattenShader.setFloatUniform("sigma", sigma)
             schattenShader.setFloatUniform("deckkraft", deckkraft)
             schattenFlaeche.set(flaeche)
@@ -752,6 +804,7 @@ enum class LiGlas(
                 (if (debugKante >= 0f) debugKante else KANTE_FAKTOR)
             kantenShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             kantenShader.setFloatUniform("ecke", ecke)
+            kantenShader.setFloatUniform("eckform", eckform(ecke, min(flaeche.width(), flaeche.height()) / 2f))
             kantenShader.setFloatUniform("breite", LiMaterial.dp(context, glas.kanteDp))
             // Lichtachse, um [lichtDrehung] gedreht (Neigung des Geräts, 9030f59b)
             val lx = if (seitlich) LICHT_SEITE_X / LICHT_SEITE_LAENGE else LICHT_X / LICHT_LAENGE
@@ -778,7 +831,10 @@ enum class LiGlas(
                 (if (fest) debugFingerStaerke else fingerStaerke) * (if (dunkel) FINGER_DUNKEL else FINGER_HELL) * sichtbar,
             )
             kantenShader.setFloatUniform("fingerRadius", LiMaterial.dp(context, FINGER_RADIUS_DP))
-            kantenShader.setFloatUniform("flaechenGlanz", (if (debugFlaechenGlanz >= 0f) debugFlaechenGlanz else FLAECHEN_GLANZ) * sichtbar)
+            kantenShader.setFloatUniform(
+                "flaechenGlanz",
+                (if (debugFlaechenGlanz >= 0f) debugFlaechenGlanz else if (linsenkurve()) 0f else FLAECHEN_GLANZ) * sichtbar,
+            )
             kantenShader.setFloatUniform("randGlanz", (if (debugRandGlanz >= 0f) debugRandGlanz else RAND_GLANZ) * sichtbar)
             kantenShader.setFloatUniform("randBreite", LiMaterial.dp(context, RAND_GLANZ_BREITE_DP))
             kantenShader.setFloatUniform("fase", fase(context, min(flaeche.width(), flaeche.height()) / 2f))
@@ -796,6 +852,7 @@ enum class LiGlas(
             val ecke = min(eckePx, min(flaeche.width(), flaeche.height()) / 2f).coerceAtLeast(0f)
             burnShader.setFloatUniform("flaeche", flaeche.left, flaeche.top, flaeche.right, flaeche.bottom)
             burnShader.setFloatUniform("ecke", ecke)
+            burnShader.setFloatUniform("eckform", eckform(ecke, min(flaeche.width(), flaeche.height()) / 2f))
             burnShader.setFloatUniform("burnVersatz", LiMaterial.dp(context, BURN_VERSATZ_DP))
             burnShader.setFloatUniform("burnWeich", LiMaterial.dp(context, BURN_WEICH_DP))
             burnShader.setFloatUniform(
@@ -819,9 +876,18 @@ enum class LiGlas(
 private const val FORM_AGSL = """
 uniform float4 flaeche;
 uniform float ecke;
+uniform float eckform;
 
+// Ecke als Superellipse |q/r|^n (eckform = n > 2) oder Kreis; Abstand erster Ordnung f / |∇f|, damit
+// Tiefe und Normale für Brechung und Glanz aus derselben Form kommen
 float abstand(float2 p, float2 h, float r) {
     float2 q = abs(p) - h + r;
+    if (eckform > 2.0 && q.x > 0.0 && q.y > 0.0 && r > 0.0) {
+        float2 a = q / r;
+        float s = pow(pow(a.x, eckform) + pow(a.y, eckform), 1.0 / eckform);
+        float2 g = float2(pow(a.x, eckform - 1.0), pow(a.y, eckform - 1.0)) * pow(max(s, 0.0001), 1.0 - eckform);
+        return (s - 1.0) * r / max(length(g), 0.0001);
+    }
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
 }
 
@@ -829,6 +895,9 @@ float abstand(float2 p, float2 h, float r) {
 float2 aussen(float2 p, float2 h, float r) {
     float2 q = abs(p) - h + r;
     float2 s = float2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    if (eckform > 2.0 && q.x > 0.0 && q.y > 0.0) {
+        return s * normalize(float2(pow(q.x, eckform - 1.0), pow(q.y, eckform - 1.0)) + 0.000001);
+    }
     if (q.x > 0.0 && q.y > 0.0) return s * normalize(q);
     return q.x > q.y ? float2(s.x, 0.0) : float2(0.0, s.y);
 }
@@ -859,7 +928,20 @@ uniform float glanzBand;
 uniform float snellius;
 uniform float snelliusRand;
 uniform float randExpo;
+uniform float kurve;
+uniform float kurvePt[13];
+uniform float kurveSkala;
 $FORM_AGSL
+// Versatz der Blender-Kurve in pt bei Tiefe [t] pt: Stützstellen 0, 1, … 11, 11,6, linear dazwischen
+float kurveBei(float t) {
+    float v = 0.0;
+    for (int i = 0; i < 12; i++) {
+        float a = float(i);
+        float b = i == 11 ? 11.6 : a + 1.0;
+        if (t >= a && t < b) v = mix(kurvePt[i], kurvePt[i + 1], (t - a) / (b - a));
+    }
+    return v;
+}
 // sRGB ↔ CIE-Lab (D65) für das Glanzlicht, nach liquid-glass-studio lib/color.glsl
 float zuLinear(float a) { return a > 0.04045 ? pow((a + 0.055) / 1.055, 2.4) : a / 12.92; }
 float zuSrgb(float a) { return a <= 0.0031308 ? 12.92 * a : 1.055 * pow(a, 0.41666666666) - 0.055; }
@@ -912,7 +994,13 @@ half4 main(float2 xy) {
     // Randanteil getrennt: nur er bekommt den Farbsaum (Wölbung und Lupe wirken auf der ganzen Fläche,
     // ein Saum daraus wäre Regenbogen-Rauschen überall; Dispersion nur im Randband wie liquid-glass-studio)
     float2 rand = float2(0.0);
-    if (tiefe < linse) {
+    if (kurve > 0.0 && tiefe < linse) {
+        // Blender-Platte: nach innen entlang der Normale; Normale aus einer Form mit Ecke ≥ Band, damit
+        // sie im Band stetig bleibt – in den Ecken entstehen so die runden Lippen
+        float2 n = aussen(p, h, min(max(ecke, linse), min(h.x, h.y)));
+        rand = -n * kurveBei(max(tiefe, 0.0) / kurveSkala) * kurveSkala;
+        d += rand;
+    } else if (tiefe < linse) {
         // Kreisprofil: am Rand am stärksten, zur Mitte hin weich auf null
         float x = clamp(1.0 - max(tiefe, 0.0) / linse, 0.0, 1.0);
         float profil = 1.0 - sqrt(1.0 - x * x);

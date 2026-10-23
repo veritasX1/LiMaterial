@@ -72,6 +72,48 @@ object LiEcke {
         pfad.close()
     }
 
+    /**
+     * Rechteck mit Superellipsen-Ecken |u/r|^n + |v/r|^n = 1 (stetige Krümmung, Michelle/Olaf 23.10.: am
+     * Übergang Gerade–Kreisbogen knickt der Glanz), [untenGerade] = unten ohne Rundung (Blätter). Gleiche
+     * Form wie FORM_AGSL bei eckform = [n], damit Umriss, Brechung und Glanz zusammenpassen.
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun superellipse(pfad: Path, f: RectF, radius: Float, n: Float, untenGerade: Boolean = false) {
+        val r = min(radius, min(f.width(), f.height()) / 2f)
+        if (r <= 0f) {
+            pfad.addRect(f, Path.Direction.CW)
+            return
+        }
+        // Ecken im Uhrzeigersinn ab oben rechts; Mittelpunkt (cx, cy), Richtung (sx, sy) nach außen
+        val ecken = arrayOf(
+            floatArrayOf(f.right - r, f.top + r, 1f, -1f, -90f),
+            floatArrayOf(f.right - r, f.bottom - r, 1f, 1f, 0f),
+            floatArrayOf(f.left + r, f.bottom - r, -1f, 1f, 90f),
+            floatArrayOf(f.left + r, f.top + r, -1f, -1f, 180f),
+        )
+        pfad.moveTo(f.left + r, f.top)
+        for ((i, e) in ecken.withIndex()) {
+            val unten = i == 1 || i == 2
+            if (untenGerade && unten) {
+                pfad.lineTo(if (i == 1) f.right else f.left, f.bottom)
+                continue
+            }
+            for (k in 0..SCHRITTE) {
+                val t = rad(e[4] + 90f * k / SCHRITTE)
+                val c = cos(t)
+                val sn = sin(t)
+                val x = Math.signum(c) * Math.pow(kotlin.math.abs(c).toDouble(), 2.0 / n).toFloat()
+                val y = Math.signum(sn) * Math.pow(kotlin.math.abs(sn).toDouble(), 2.0 / n).toFloat()
+                pfad.lineTo(e[0] + r * x, e[1] + r * y)
+            }
+        }
+        pfad.close()
+    }
+
+    // Stützpunkte je Superellipsen-Ecke
+    private const val SCHRITTE = 24
+
     private val oval = RectF()
 
     /**
