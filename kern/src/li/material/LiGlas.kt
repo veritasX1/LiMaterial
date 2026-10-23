@@ -326,6 +326,16 @@ enum class LiGlas(
         var debugSnellius = -1f
 
         /**
+         * Nur zum Eichen (DEBUG_FOLDER --ef randexpo): Randprofil (1 − t)^expo mit t = Tiefe / Band
+         * (an der Kante 1), geht vor Snellius und Kreis; < 0 = aus. Michelle/Olaf 23.10.: am iPhone wird
+         * Inhalt von 50 bis über 100 pt außen in ein weiches Band ≈ 25 pt gestaucht (Sehtest 20 Varianten).
+         * Band = --ef linse (dp), Versatz an der Kante = --ef staerke (dp).
+         */
+        @JvmStatic
+        @Volatile
+        var debugRandExpo = -1f
+
+        /**
          * Nur zum Eichen (DEBUG_FOLDER --ef glassat): Sättigungsfaktor auf den Ausschnitt unter dem Glas,
          * < 0 = Rezept der Stufe. Michelle 23.10.: Widget über Himmel Chroma 58 statt 97 – die Abdunklung
          * nimmt Farbe mit, am iPhone bleiben die Farben.
@@ -582,6 +592,7 @@ enum class LiGlas(
             linsenShader.setFloatUniform("glanzBand", LiMaterial.dp(context, GLANZLICHT_BAND_DP))
             val brechzahl = if (debugSnellius >= 0f) debugSnellius else SNELLIUS
             linsenShader.setFloatUniform("snellius", brechzahl)
+            linsenShader.setFloatUniform("randExpo", debugRandExpo)
             // Versatz am Rand (θi = 90°): tan(90° − asin(1/n)) = √(n² − 1)
             linsenShader.setFloatUniform("snelliusRand", if (brechzahl > 1f) sqrt(brechzahl * brechzahl - 1f) else 1f)
             return linsenShader
@@ -825,6 +836,7 @@ uniform float glanzBuendel;
 uniform float glanzBand;
 uniform float snellius;
 uniform float snelliusRand;
+uniform float randExpo;
 $FORM_AGSL
 // sRGB ↔ CIE-Lab (D65) für das Glanzlicht, nach liquid-glass-studio lib/color.glsl
 float zuLinear(float a) { return a > 0.04045 ? pow((a + 0.055) / 1.055, 2.4) : a / 12.92; }
@@ -887,6 +899,8 @@ half4 main(float2 xy) {
             float ti = asin(min(x * x, 1.0));
             profil = tan(ti - asin(sin(ti) / snellius)) / snelliusRand;
         }
+        // Potenzprofil zum Eichen (Sehtest Olaf/Michelle): an der Kante 1, nach innen (1 − t)^expo
+        if (randExpo > 0.0) profil = pow(x, randExpo);
         float v = profil * staerke * richtung;
         // Richtung aus einer runderen Form (Ecke × 1,5) und etwas Anteil zur Mitte, sonst knickt die
         // Verschiebung an den Diagonalen der Ecken sichtbar ab
