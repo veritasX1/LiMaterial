@@ -1,0 +1,183 @@
+/*
+ * Copyright 2026, LiSoftware
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package li.material
+
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.RenderEffect
+import android.graphics.Shader
+import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.unit.IntSize
+
+/**
+ * Lebender Hintergrund für Liquid Glass in Compose (LiLaunch 64408216): Die Quelle ([liGlasQuelle], z. B. der
+ * Kamerasucher, eine Liste, ein Bild) zeichnet ihren Inhalt in eine Ebene (RenderNode, keine Pixelkopie); jede
+ * Glasfläche ([liGlasFlaeche]) zeichnet ihren Ausschnitt dieser Ebene in eine eigene kleine Ebene und bricht nur
+ * diese mit der LiGlas-Linse (RenderEffect). Die Rechenlast hängt so an der Glasfläche, nicht am ganzen Bild, und
+ * die Linse ist dieselbe wie in LiLaunch (Eichung nach Olafs Sehtest). Bauweise nach Kyants „backdrop“
+ * (github.com/Kyant0/AndroidLiquidGlass, Apache 2.0) – eigene Umsetzung, kein übernommener Code.
+ */
+class LiGlasQuelle internal constructor(internal val ebene: GraphicsLayer) {
+    internal var lage = Offset.Zero
+    internal var groesse = IntSize.Zero
+    /** Zählt jede neue Aufnahme der Quelle; Glasflächen lesen ihn und zeichnen mit. */
+    internal var takt by mutableIntStateOf(0)
+}
+
+@Composable
+fun rememberLiGlasQuelle(): LiGlasQuelle {
+    val ebene = rememberGraphicsLayer()
+    return remember(ebene) { LiGlasQuelle(ebene) }
+}
+
+/** Zeichnet den Inhalt über die Ebene von [quelle]; Glasflächen darüber brechen ihn. */
+fun Modifier.liGlasQuelle(quelle: LiGlasQuelle): Modifier = this
+    .onGloballyPositioned { quelle.lage = it.positionInWindow() }
+    .drawWithContent {
+        quelle.groesse = IntSize(size.width.toInt(), size.height.toInt())
+        quelle.ebene.record(quelle.groesse) { this@drawWithContent.drawContent() }
+        drawLayer(quelle.ebene)
+        quelle.takt++
+    }
+
+/**
+ * Glasfläche über [quelle]: Ausschnitt gebrochen mit der LiGlas-Linse ([art]), darüber Tönung [toenung] (ARGB),
+ * Lichtkante und Rand – diese drei in einer eigenen, zwischengespeicherten Ebene, damit sie nicht mit jedem Bild
+ * der Quelle neu gerechnet werden. [brechen] = false für Glas auf deckendem Grund (nur Tönung, Kante, Rand).
+ * Unter Android 13, ohne Unschärfe ([LiMaterialRegel]) oder mit [LiGlas.moeglich] = false: nur die Tönung.
+ */
+fun Modifier.liGlasFlaeche(
+    quelle: LiGlasQuelle?,
+    form: Shape,
+    art: LiGlas = LiGlas.KLEIN,
+    toenung: Int = 0x38000000,
+    dunkel: Boolean = true,
+    brechen: Boolean = true,
+): Modifier = composed {
+    val context = LocalContext.current
+    val glas = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && LiGlas.moeglich() &&
+        LiMaterialRegel.unschaerfeMoeglich(context)
+    val grafik = LocalGraphicsContext.current
+    val ausschnitt = remember { grafik.createGraphicsLayer() }
+    val deko = remember { grafik.createGraphicsLayer() }
+    DisposableEffect(Unit) {
+        onDispose {
+            grafik.releaseGraphicsLayer(ausschnitt)
+            grafik.releaseGraphicsLayer(deko)
+        }
+    }
+    val stand = remember { floatArrayOf(0f, 0f) }
+    val pinsel = remember(art) { LiGlas.Pinsel(art) }
+    val zustand = remember { GlasZustand() }
+    this
+        .onGloballyPositioned { val p = it.positionInWindow(); stand[0] = p.x; stand[1] = p.y }
+        .clip(form)
+        .drawWithContent {
+            val w = size.width.toInt()
+            val h = size.height.toInt()
+            if (w <= 0 || h <= 0) return@drawWithContent drawContent()
+            val outline = form.createOutline(size, layoutDirection, this)
+            val ecke = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: (size.minDimension / 2)
+            if (glas && brechen && quelle != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                quelle.takt // mit jeder neuen Aufnahme der Quelle neu zeichnen
+                val dx = stand[0] - quelle.lage.x
+                val dy = stand[1] - quelle.lage.y
+                ausschnitt.record(IntSize(w, h)) {
+                    translate(-dx, -dy) { drawLayer(quelle.ebene) }
+                }
+                if (zustand.effektFuer(w, h, ecke)) {
+                    ausschnitt.renderEffect = linsenEffekt(pinsel, context, w, h, ecke).asComposeRenderEffect()
+                }
+                drawLayer(ausschnitt)
+            }
+            if (zustand.dekoFuer(w, h, ecke, toenung)) {
+                deko.compositingStrategy = CompositingStrategy.Offscreen
+                deko.record(IntSize(w, h)) {
+                    drawIntoCanvas { canvas ->
+                        val n = canvas.nativeCanvas
+                        val rect = RectF(0f, 0f, w.toFloat(), h.toFloat())
+                        val pfad = Path().apply { addRoundRect(rect, ecke, ecke, Path.Direction.CW) }
+                        n.drawPath(pfad, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { color = toenung })
+                        if (glas && n.isHardwareAccelerated) {
+                            n.drawPath(pfad, pinsel.kante(context, rect, ecke, 1f, dunkel))
+                            n.drawPath(pfad, pinsel.rand(context, 1f, dunkel))
+                        }
+                    }
+                }
+            }
+            drawLayer(deko)
+            drawContent()
+        }
+}
+
+private class GlasZustand {
+    private var effekt = floatArrayOf(-1f, -1f, -1f)
+    private var deko = floatArrayOf(-1f, -1f, -1f, -1f)
+
+    fun effektFuer(w: Int, h: Int, ecke: Float): Boolean {
+        if (effekt[0] == w.toFloat() && effekt[1] == h.toFloat() && effekt[2] == ecke) return false
+        effekt = floatArrayOf(w.toFloat(), h.toFloat(), ecke)
+        return true
+    }
+
+    fun dekoFuer(w: Int, h: Int, ecke: Float, toenung: Int): Boolean {
+        if (deko[0] == w.toFloat() && deko[1] == h.toFloat() && deko[2] == ecke && deko[3] == toenung.toFloat()) return false
+        deko = floatArrayOf(w.toFloat(), h.toFloat(), ecke, toenung.toFloat())
+        return true
+    }
+}
+
+// Platzhalter für den Eingang „inhalt“ – den setzt der RenderEffect mit dem Inhalt der Ebene
+private val leer: Shader by lazy {
+    BitmapShader(Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888), Shader.TileMode.DECAL, Shader.TileMode.DECAL)
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun linsenEffekt(pinsel: LiGlas.Pinsel, context: android.content.Context, w: Int, h: Int, ecke: Float): RenderEffect {
+    // die LiGlas-Linse wie in LiLaunch, ohne Rand-Frost und Farbsaum (bewegtes Bild, eine Abtastung je Punkt)
+    val shader = pinsel.linse(context, leer, RectF(0f, 0f, w.toFloat(), h.toFloat()), ecke, einfach = true)
+    return RenderEffect.createRuntimeShaderEffect(shader as android.graphics.RuntimeShader, "inhalt")
+}

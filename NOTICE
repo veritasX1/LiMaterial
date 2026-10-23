@@ -57,3 +57,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Bauweise ohne übernommenen Code: LiGlasHintergrund (Quelle als Ebene, Glas
+bricht nur seinen Ausschnitt) folgt der Idee von Kyants „backdrop“,
+https://github.com/Kyant0/AndroidLiquidGlass (Apache License 2.0).
