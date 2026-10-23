@@ -336,6 +336,23 @@ enum class LiGlas(
         var debugRandExpo = -1f
 
         /**
+         * Nur zum Prüfen (DEBUG_FOLDER --ef fingerstaerke 0–1, --ef fingerx / --ef fingery als Anteil der
+         * Fläche 0–1): fester Lichtfleck der Berührung auf jeder Glasfläche, < 0 = aus (Michelle 23.10.:
+         * ein kurzer Druck lässt sich per adb nicht fotografieren).
+         */
+        @JvmStatic
+        @Volatile
+        var debugFingerStaerke = -1f
+
+        @JvmStatic
+        @Volatile
+        var debugFingerX = 0.5f
+
+        @JvmStatic
+        @Volatile
+        var debugFingerY = 0.5f
+
+        /**
          * Nur zum Eichen (DEBUG_FOLDER --ef glassat): Sättigungsfaktor auf den Ausschnitt unter dem Glas,
          * < 0 = Rezept der Stufe. Michelle 23.10.: Widget über Himmel Chroma 58 statt 97 – die Abdunklung
          * nimmt Farbe mit, am iPhone bleiben die Farben.
@@ -750,10 +767,15 @@ enum class LiGlas(
             kantenShader.setFloatUniform("glanzFein", glas.glanzFein * sichtbar * innenglanz)
             kantenShader.setFloatUniform("feinVersatz", LiMaterial.dp(context, GLANZ_FEIN_VERSATZ_DP))
             kantenShader.setFloatUniform("feinWeich", LiMaterial.dp(context, GLANZ_FEIN_WEICH_DP))
-            kantenShader.setFloatUniform("finger", fingerX, fingerY)
+            val fest = debugFingerStaerke >= 0f
+            kantenShader.setFloatUniform(
+                "finger",
+                if (fest) flaeche.left + debugFingerX * flaeche.width() else fingerX,
+                if (fest) flaeche.top + debugFingerY * flaeche.height() else fingerY,
+            )
             kantenShader.setFloatUniform(
                 "fingerStaerke",
-                fingerStaerke * (if (dunkel) FINGER_DUNKEL else FINGER_HELL) * sichtbar,
+                (if (fest) debugFingerStaerke else fingerStaerke) * (if (dunkel) FINGER_DUNKEL else FINGER_HELL) * sichtbar,
             )
             kantenShader.setFloatUniform("fingerRadius", LiMaterial.dp(context, FINGER_RADIUS_DP))
             kantenShader.setFloatUniform("flaechenGlanz", (if (debugFlaechenGlanz >= 0f) debugFlaechenGlanz else FLAECHEN_GLANZ) * sichtbar)
