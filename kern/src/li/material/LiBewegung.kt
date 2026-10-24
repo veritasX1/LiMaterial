@@ -116,6 +116,14 @@ object LiBewegung {
      * Verlauf (1 − e^(−k·p)) / (1 − e^(−k)) über den Anteil p der Dauer.
      */
     const val DIALOG_ABKLINGEN = 1.149f
+    /**
+     * Drücken ohne Glas (LiDruckAnzeige): sofort auf [DRUCK_DIMMEN] Deckkraft bzw. hinterlegt, beim Loslassen in
+     * [DRUCK_AUS_MS] zurück; ab [DRUCK_ZEILE_AB_DP] Breite gilt eine Fläche als Zeile. Einschätzung nach iOS
+     * (UIButton hervorgehoben ≈ 0,2–0,35, Zeilen systemGray4) – Michelle misst nach (Konzept A.3 Punkt 6).
+     */
+    const val DRUCK_DIMMEN = 0.35f
+    const val DRUCK_AUS_MS = 200
+    const val DRUCK_ZEILE_AB_DP = 120f
     /** „Animationen entfernen“: alles blendet nur über. */
     const val UEBERBLENDEN_MS = 150
 

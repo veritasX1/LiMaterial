@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -51,10 +52,13 @@ enum class LiAuftrittArt {
     BLATT,
     /** iOS 27: keine Größenänderung, blendet an Ort und Stelle ein; der Hintergrund dunkelt vorher und länger. */
     DIALOG,
+    /** Wächst aus dem Knopf, der es öffnete, und schrumpft dorthin zurück ([liMenueFlaeche], [LiMenueAmKnopf]). */
+    MENUE,
 }
 
 /** Stand eines erscheinenden Elements: [vorn] = Fläche (0 weg, 1 da), [hinten] = Abdunkelung (0 … 1). */
-class LiAuftritt internal constructor(val art: LiAuftrittArt, val reduziert: Boolean) {
+class LiAuftritt internal constructor(val art: LiAuftrittArt, val reduziert: Boolean,
+                                      /** Wo der Finger zuletzt aufsetzte, als es erschien (Menü). */ val ursprung: Offset) {
     internal val vorn = Animatable(0f)
     internal val hinten = Animatable(0f)
     /** Weg der Fläche bis unter den Bildschirmrand (px), sobald sie liegt. */
@@ -74,7 +78,8 @@ fun <T : Any> LiErscheinen(wert: T?, art: LiAuftrittArt = LiAuftrittArt.BLATT, i
     var auftritt by remember { mutableStateOf<LiAuftritt?>(null) }
     val dichte = LocalDensity.current
     if (wert != null) zuletzt = wert
-    if (wert != null && auftritt == null) auftritt = LiAuftritt(art, LiBewegung.reduziert())
+    val tippStelle = LocalLiTippStelle.current
+    if (wert != null && auftritt == null) auftritt = LiAuftritt(art, LiBewegung.reduziert(), tippStelle.stelle)
     val a = auftritt ?: return
     val gezeigt = zuletzt ?: return
     LaunchedEffect(a, wert != null) {
@@ -116,6 +121,7 @@ private suspend fun herein(a: LiAuftritt) = coroutineScope {
             delay(LiBewegung.DIALOG_VORLAUF_MS.toLong())
             a.vorn.animateTo(1f, tween(LiBewegung.DIALOG_EIN_MS, easing = LinearEasing))
         }
+        a.art == LiAuftrittArt.MENUE -> a.vorn.animateTo(1f, LiBewegung.KNAPP.spec(0.001f))
         else -> a.vorn.animateTo(1f, LiBewegung.BLATT_OEFFNEN.spec(0.001f))
     }
 }
@@ -130,6 +136,7 @@ private suspend fun hinaus(a: LiAuftritt, startPx: Float) = coroutineScope {
             launch { a.hinten.animateTo(0f, tween(LiBewegung.DIALOG_HINTERGRUND_AUS_MS, easing = Abklingen)) }
             a.vorn.animateTo(0f, tween(LiBewegung.DIALOG_AUS_MS, easing = LinearEasing))
         }
+        a.art == LiAuftrittArt.MENUE -> a.vorn.animateTo(0f, LiBewegung.KNAPP.spec(0.001f))
         // startet sofort schnell (≈ 4500 pt/s) – in Anteilen des Wegs der Fläche
         else -> a.vorn.animateTo(0f, LiBewegung.BLATT_SCHLIESSEN.spec(0.001f), if (a.weg > 0f) -startPx / a.weg else -8f)
     }
