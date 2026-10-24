@@ -164,7 +164,7 @@ object LiBewegung {
      * Bewegung reduzieren: Android kennt nur „Animationen entfernen“ (Animator-Dauer 0). Dann kein Heben, Anschwellen,
      * Dehnen, Flex und Licht – Flächen gleiten nur, Morphs werden zu Überblendungen.
      */
-    fun reduziert(): Boolean = !ValueAnimator.areAnimatorsEnabled()
+    fun reduziert(): Boolean = android.os.Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()   // vor Android 8 unbekannt: Bewegung an
 
     /**
      * Ein Wert an einer Feder, ohne Framework: [schritt] je Bild (für View-Apps; Compose nimmt `spring()`).
