@@ -113,6 +113,35 @@ fun Modifier.liMenueFlaeche(): Modifier = composed {
         }
 }
 
+/**
+ * Eine Vollansicht, die aus der angetippten Stelle aufzoomt (Anhang, Bild, Kachel – Apple W24 `.zoom`) und beim
+ * Schließen dorthin zurück; deckt nach dem ersten Drittel des Wegs. „Animationen entfernen“: nur Überblenden.
+ */
+fun Modifier.liZoomFlaeche(): Modifier = composed {
+    val a = LocalLiAuftritt.current ?: return@composed this
+    var oben = Offset.Zero
+    var groesse = Offset.Zero
+    this
+        .onGloballyPositioned { c -> c.boundsInRoot().let { oben = it.topLeft; groesse = Offset(it.width, it.height) } }
+        .graphicsLayer {
+            val v = a.vorn.value
+            if (a.reduziert) {
+                alpha = v
+                return@graphicsLayer
+            }
+            val u = a.ursprung
+            if (u != Offset.Unspecified && groesse.x > 0f) transformOrigin = TransformOrigin(
+                ((u.x - oben.x) / groesse.x).coerceIn(0f, 1f), ((u.y - oben.y) / groesse.y).coerceIn(0f, 1f))
+            val s = ZOOM_START + (1f - ZOOM_START) * v
+            scaleX = s
+            scaleY = s
+            alpha = (v * 3f).coerceIn(0f, 1f)
+        }
+}
+
+/** So klein steht eine Vollansicht im ersten Bild. */
+private const val ZOOM_START = 0.12f
+
 /** So klein steht ein Menü im ersten Bild (Anteil der vollen Größe). */
 private const val MENUE_START = 0.15f
 

@@ -54,6 +54,8 @@ enum class LiAuftrittArt {
     DIALOG,
     /** Wächst aus dem Knopf, der es öffnete, und schrumpft dorthin zurück ([liMenueFlaeche], [LiMenueAmKnopf]). */
     MENUE,
+    /** Kachel oder Anhang → Vollansicht: zoomt aus der angetippten Stelle auf und zurück ([liZoomFlaeche], Apple W24). */
+    ZOOM,
 }
 
 /** Stand eines erscheinenden Elements: [vorn] = Fläche (0 weg, 1 da), [hinten] = Abdunkelung (0 … 1). */
@@ -122,6 +124,7 @@ private suspend fun herein(a: LiAuftritt) = coroutineScope {
             a.vorn.animateTo(1f, tween(LiBewegung.DIALOG_EIN_MS, easing = LinearEasing))
         }
         a.art == LiAuftrittArt.MENUE -> a.vorn.animateTo(1f, LiBewegung.KNAPP.spec(0.001f))
+        a.art == LiAuftrittArt.ZOOM -> a.vorn.animateTo(1f, LiBewegung.GLATT.spec(0.001f))
         else -> a.vorn.animateTo(1f, LiBewegung.BLATT_OEFFNEN.spec(0.001f))
     }
 }
@@ -137,6 +140,7 @@ private suspend fun hinaus(a: LiAuftritt, startPx: Float) = coroutineScope {
             a.vorn.animateTo(0f, tween(LiBewegung.DIALOG_AUS_MS, easing = LinearEasing))
         }
         a.art == LiAuftrittArt.MENUE -> a.vorn.animateTo(0f, LiBewegung.KNAPP.spec(0.001f))
+        a.art == LiAuftrittArt.ZOOM -> a.vorn.animateTo(0f, LiBewegung.GLATT.spec(0.001f))
         // startet sofort schnell (≈ 4500 pt/s) – in Anteilen des Wegs der Fläche
         else -> a.vorn.animateTo(0f, LiBewegung.BLATT_SCHLIESSEN.spec(0.001f), if (a.weg > 0f) -startPx / a.weg else -8f)
     }
