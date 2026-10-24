@@ -152,7 +152,7 @@ fun Modifier.liAbdunkeln(farbe: Color): Modifier = composedAuftritt { a ->
     drawBehind {
         val anteil = when {
             a == null -> 1f
-            a.art == LiAuftrittArt.BLATT && !a.reduziert -> a.vorn.value.coerceIn(0f, 1f)
+            a.art != LiAuftrittArt.DIALOG && !a.reduziert -> a.vorn.value.coerceIn(0f, 1f)
             else -> a.hinten.value
         }
         if (anteil > 0f) drawRect(farbe.copy(alpha = farbe.alpha * anteil))
