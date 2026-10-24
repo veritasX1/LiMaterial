@@ -18,6 +18,7 @@
 package li.material
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -98,6 +99,12 @@ fun <T : Any> LiErscheinen(wert: T?, art: LiAuftrittArt = LiAuftrittArt.BLATT, i
 fun LiErscheinen(sichtbar: Boolean, art: LiAuftrittArt = LiAuftrittArt.BLATT, inhalt: @Composable () -> Unit) =
     LiErscheinen(if (sichtbar) Unit else null, art) { inhalt() }
 
+/** Abdunkeln hinter dem Dialog: schnell los, langsam aus ([LiBewegung.DIALOG_ABKLINGEN]). */
+private val Abklingen = Easing { p ->
+    val k = LiBewegung.DIALOG_ABKLINGEN
+    (1f - kotlin.math.exp(-k * p)) / (1f - kotlin.math.exp(-k))
+}
+
 private suspend fun herein(a: LiAuftritt) = coroutineScope {
     when {
         a.reduziert -> {
@@ -105,7 +112,7 @@ private suspend fun herein(a: LiAuftritt) = coroutineScope {
             a.vorn.animateTo(1f, tween(LiBewegung.UEBERBLENDEN_MS))
         }
         a.art == LiAuftrittArt.DIALOG -> {
-            launch { a.hinten.animateTo(1f, tween(LiBewegung.DIALOG_HINTERGRUND_EIN_MS, easing = LinearEasing)) }
+            launch { a.hinten.animateTo(1f, tween(LiBewegung.DIALOG_HINTERGRUND_EIN_MS, easing = Abklingen)) }
             delay(LiBewegung.DIALOG_VORLAUF_MS.toLong())
             a.vorn.animateTo(1f, tween(LiBewegung.DIALOG_EIN_MS, easing = LinearEasing))
         }
@@ -120,7 +127,7 @@ private suspend fun hinaus(a: LiAuftritt, startPx: Float) = coroutineScope {
             a.vorn.animateTo(0f, tween(LiBewegung.UEBERBLENDEN_MS))
         }
         a.art == LiAuftrittArt.DIALOG -> {
-            launch { a.hinten.animateTo(0f, tween(LiBewegung.DIALOG_HINTERGRUND_AUS_MS, easing = LinearEasing)) }
+            launch { a.hinten.animateTo(0f, tween(LiBewegung.DIALOG_HINTERGRUND_AUS_MS, easing = Abklingen)) }
             a.vorn.animateTo(0f, tween(LiBewegung.DIALOG_AUS_MS, easing = LinearEasing))
         }
         // startet sofort schnell (≈ 4500 pt/s) – in Anteilen des Wegs der Fläche

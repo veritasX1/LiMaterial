@@ -111,6 +111,11 @@ object LiBewegung {
     const val DIALOG_HINTERGRUND_AUS_MS = 400
     const val DIALOG_VORLAUF_MS = 140
     const val DIALOG_ABDUNKELN = 0.46f
+    /**
+     * Der Hintergrund dunkelt abklingend, nicht linear: halb nach ≈ 0,2 von 0,55 s (Michelle 24.10., Film iOS 27).
+     * Verlauf (1 − e^(−k·p)) / (1 − e^(−k)) über den Anteil p der Dauer.
+     */
+    const val DIALOG_ABKLINGEN = 1.149f
     /** „Animationen entfernen“: alles blendet nur über. */
     const val UEBERBLENDEN_MS = 150
 
