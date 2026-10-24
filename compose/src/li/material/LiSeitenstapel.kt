@@ -86,7 +86,7 @@ private fun <K> Schicht<K>.fahre(scope: CoroutineScope, feder: LiBewegung.Feder,
         var zuletzt = -1L
         while (!f.ruht) {
             withFrameNanos { t ->
-                f.schritt(if (zuletzt < 0) BILD else ((t - zuletzt) / 1e9f).coerceIn(0f, 0.1f))
+                f.schritt(if (zuletzt < 0) BILD else ((t - zuletzt) / 1e9f).coerceIn(0f, LiBewegung.MAX_SCHRITT_SEK))
                 zuletzt = t
             }
             lage.floatValue = f.wert

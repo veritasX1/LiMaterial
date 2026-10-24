@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
@@ -106,6 +107,21 @@ fun <T : Any> LiErscheinen(wert: T?, art: LiAuftrittArt = LiAuftrittArt.BLATT, i
 fun LiErscheinen(sichtbar: Boolean, art: LiAuftrittArt = LiAuftrittArt.BLATT, inhalt: @Composable () -> Unit) =
     LiErscheinen(if (sichtbar) Unit else null, art) { inhalt() }
 
+/**
+ * Eine Feder im eigenen Bildtakt wie im Seitenstapel: rückt je Bild höchstens [LiBewegung.MAX_SCHRITT_SEK] vor, damit ein
+ * langes Bild (das Blatt wird gebaut) keine Bewegung verschluckt. Weiter aus Wert und Tempo des Augenblicks.
+ */
+private suspend fun Animatable<Float, *>.feder(feder: LiBewegung.Feder, ziel: Float, start: Float = velocity) {
+    val f = LiBewegung.FederWert(feder, value, 0.001f).also { it.ziel = ziel; it.tempo = start }
+    var zuletzt = -1L
+    while (!f.ruht) {
+        val dt = withFrameNanos { t -> (if (zuletzt < 0) 1f / 60f else ((t - zuletzt) / 1e9f).coerceIn(0f, LiBewegung.MAX_SCHRITT_SEK)).also { zuletzt = t } }
+        f.schritt(dt)
+        snapTo(f.wert)
+    }
+    snapTo(ziel)
+}
+
 /** Abdunkeln hinter dem Dialog: schnell los, langsam aus ([LiBewegung.DIALOG_ABKLINGEN]). */
 private val Abklingen = Easing { p ->
     val k = LiBewegung.DIALOG_ABKLINGEN
@@ -123,9 +139,9 @@ private suspend fun herein(a: LiAuftritt) = coroutineScope {
             delay(LiBewegung.DIALOG_VORLAUF_MS.toLong())
             a.vorn.animateTo(1f, tween(LiBewegung.DIALOG_EIN_MS, easing = LinearEasing))
         }
-        a.art == LiAuftrittArt.MENUE -> a.vorn.animateTo(1f, LiBewegung.KNAPP.spec(0.001f))
-        a.art == LiAuftrittArt.ZOOM -> a.vorn.animateTo(1f, LiBewegung.GLATT.spec(0.001f))
-        else -> a.vorn.animateTo(1f, LiBewegung.BLATT_OEFFNEN.spec(0.001f))
+        a.art == LiAuftrittArt.MENUE -> a.vorn.feder(LiBewegung.KNAPP, 1f)
+        a.art == LiAuftrittArt.ZOOM -> a.vorn.feder(LiBewegung.GLATT, 1f)
+        else -> a.vorn.feder(LiBewegung.BLATT_OEFFNEN, 1f)
     }
 }
 
@@ -139,10 +155,10 @@ private suspend fun hinaus(a: LiAuftritt, startPx: Float) = coroutineScope {
             launch { a.hinten.animateTo(0f, tween(LiBewegung.DIALOG_HINTERGRUND_AUS_MS, easing = Abklingen)) }
             a.vorn.animateTo(0f, tween(LiBewegung.DIALOG_AUS_MS, easing = LinearEasing))
         }
-        a.art == LiAuftrittArt.MENUE -> a.vorn.animateTo(0f, LiBewegung.KNAPP.spec(0.001f))
-        a.art == LiAuftrittArt.ZOOM -> a.vorn.animateTo(0f, LiBewegung.GLATT.spec(0.001f))
+        a.art == LiAuftrittArt.MENUE -> a.vorn.feder(LiBewegung.KNAPP, 0f)
+        a.art == LiAuftrittArt.ZOOM -> a.vorn.feder(LiBewegung.GLATT, 0f)
         // startet sofort schnell (≈ 4500 pt/s) – in Anteilen des Wegs der Fläche
-        else -> a.vorn.animateTo(0f, LiBewegung.BLATT_SCHLIESSEN.spec(0.001f), if (a.weg > 0f) -startPx / a.weg else -8f)
+        else -> a.vorn.feder(LiBewegung.BLATT_SCHLIESSEN, 0f, if (a.weg > 0f) -startPx / a.weg else -8f)
     }
     if (a.hinten.isRunning) a.hinten.animateTo(0f)
 }

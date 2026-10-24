@@ -124,6 +124,12 @@ object LiBewegung {
     const val DRUCK_DIMMEN = 0.35f
     const val DRUCK_AUS_MS = 200
     const val DRUCK_ZEILE_AB_DP = 120f
+    /**
+     * Höchstens so weit (Sekunden) rückt eine Bewegung je Bild vor. Braucht ein Bild länger (die neue Seite wird gebaut,
+     * Bilder werden hochgeladen), läuft die Bewegung kurz langsamer, statt Bilder zu überspringen – sonst stünde die Seite
+     * im ersten sichtbaren Bild fast am Ziel (Michelle 24.10., LiBoard 0.1.11 / LiChat 1.0.2: 99 % = 200–350 ms).
+     */
+    const val MAX_SCHRITT_SEK = 1f / 30f
     /** „Animationen entfernen“: alles blendet nur über. */
     const val UEBERBLENDEN_MS = 150
 
