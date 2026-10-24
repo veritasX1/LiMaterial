@@ -85,6 +85,35 @@ object LiBewegung {
     /** Schatten und Versatz. */
     val SCHATTEN = Feder(0.5f, 0.75f)
 
+    // Seiten, Blätter, Dialoge (f97a1bd3): Michelles iPhone-Messung iOS 27.0.1, 24.10. (Konzept Bewegung und Warten A.2)
+    /** Weiter: neue Seite von rechts, startet mit [SEITE_WEITER_START] Breiten/s, ohne Nachfedern. */
+    val SEITE_WEITER = Feder(0.30f, 1f)
+    const val SEITE_WEITER_START = 8.8f
+    /** Zurück per Knopf oder Taste. */
+    val SEITE_ZURUECK = Feder(0.28f, 1f)
+    const val SEITE_ZURUECK_START = 8f
+    /** Zurückwischen abgebrochen: federt mit der Restgeschwindigkeit des Fingers in die Ausgangslage. */
+    val SEITE_ABGEBROCHEN = Feder(0.30f, 0.85f)
+    /** Die Seite darunter gleitet 30 % des Wegs mit und wird bis 13 % dunkler. */
+    const val SEITE_MITGLEITEN = 0.30f
+    const val SEITE_ABDUNKELN = 0.13f
+    /** Blatt schließen: startet sofort mit ≈ [BLATT_SCHLIESSEN_START] dp/s. */
+    val BLATT_SCHLIESSEN = Feder(0.39f, 0.94f)
+    const val BLATT_SCHLIESSEN_START = 4500f
+    /** Blatt öffnen: nicht gemessen (die Aufnahme ließ Bilder aus), „Neue E-Mail“ ruht nach ≈ 0,3 s. */
+    val BLATT_OEFFNEN = Feder(0.32f, 1f)
+    /** Abdunkeln hinter einem Blatt. */
+    const val BLATT_ABDUNKELN = 0.3f
+    /** Dialog: keine Größenänderung; Hintergrund auf 46 % Schwarz, beginnt 0,14 s vor dem Einblenden. */
+    const val DIALOG_EIN_MS = 170
+    const val DIALOG_AUS_MS = 220
+    const val DIALOG_HINTERGRUND_EIN_MS = 500
+    const val DIALOG_HINTERGRUND_AUS_MS = 400
+    const val DIALOG_VORLAUF_MS = 140
+    const val DIALOG_ABDUNKELN = 0.46f
+    /** „Animationen entfernen“: alles blendet nur über. */
+    const val UEBERBLENDEN_MS = 150
+
     const val SCHWELLEN_FAKTOR = 1.0355f
     const val LINSE_WACHSTUM_DP = 8f
     const val LINSE_VERGROESSERUNG = 1.16f
