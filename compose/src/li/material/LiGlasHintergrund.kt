@@ -50,8 +50,11 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 
 /**
  * Lebender Hintergrund für Liquid Glass in Compose (LiLaunch 64408216): Die Quelle ([liGlasQuelle], z. B. der
@@ -94,6 +97,8 @@ fun Modifier.liGlasQuelle(quelle: LiGlasQuelle): Modifier = this
  * Lichtkante und Rand – diese drei in einer eigenen, zwischengespeicherten Ebene, damit sie nicht mit jedem Bild
  * der Quelle neu gerechnet werden. [brechen] = false für Glas auf deckendem Grund (nur Tönung, Kante, Rand).
  * Unter Android 13, ohne Unschärfe ([LiMaterialRegel]) oder mit [LiGlas.moeglich] = false: nur die Tönung.
+ * [frost] (dp, 0 = ohne): leichte Unschärfe vor der Linse, damit sich das Glas über unruhigem Grund (Karte, Text)
+ * abhebt – LiMap c40e0725, Olaf 26.10.: „ganz leichten frost … damit sie sich vom hintergrund abheben“.
  */
 fun Modifier.liGlasFlaeche(
     quelle: LiGlasQuelle?,
@@ -102,6 +107,7 @@ fun Modifier.liGlasFlaeche(
     toenung: Int = 0x38000000,
     dunkel: Boolean = true,
     brechen: Boolean = true,
+    frost: Dp = 0.dp,
 ): Modifier = composed {
     val context = LocalContext.current
     val glas = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && LiGlas.moeglich() &&
@@ -118,6 +124,7 @@ fun Modifier.liGlasFlaeche(
     val stand = remember { floatArrayOf(0f, 0f) }
     val pinsel = remember(art) { LiGlas.Pinsel(art) }
     val zustand = remember { GlasZustand() }
+    val frostPx = with(LocalDensity.current) { frost.toPx() }
     this
         .onGloballyPositioned { val p = it.positionInWindow(); stand[0] = p.x; stand[1] = p.y }
         .clip(form)
@@ -135,8 +142,8 @@ fun Modifier.liGlasFlaeche(
                     translate(-dx, -dy) { drawLayer(quelle.ebene) }
                 }
                 val sat = LiGlas.debugSaettigung
-                if (zustand.effektFuer(w, h, ecke, sat)) {
-                    ausschnitt.renderEffect = linsenEffekt(pinsel, context, w, h, ecke, sat).asComposeRenderEffect()
+                if (zustand.effektFuer(w, h, ecke, sat, frostPx)) {
+                    ausschnitt.renderEffect = linsenEffekt(pinsel, context, w, h, ecke, sat, frostPx).asComposeRenderEffect()
                 }
                 drawLayer(ausschnitt)
             }
@@ -161,12 +168,13 @@ fun Modifier.liGlasFlaeche(
 }
 
 private class GlasZustand {
-    private var effekt = floatArrayOf(-1f, -1f, -1f, -2f)
+    private var effekt = floatArrayOf(-1f, -1f, -1f, -2f, -1f)
     private var deko = floatArrayOf(-1f, -1f, -1f, -1f)
 
-    fun effektFuer(w: Int, h: Int, ecke: Float, sat: Float): Boolean {
-        if (effekt[0] == w.toFloat() && effekt[1] == h.toFloat() && effekt[2] == ecke && effekt[3] == sat) return false
-        effekt = floatArrayOf(w.toFloat(), h.toFloat(), ecke, sat)
+    fun effektFuer(w: Int, h: Int, ecke: Float, sat: Float, frost: Float = 0f): Boolean {
+        if (effekt[0] == w.toFloat() && effekt[1] == h.toFloat() && effekt[2] == ecke && effekt[3] == sat &&
+            effekt[4] == frost) return false
+        effekt = floatArrayOf(w.toFloat(), h.toFloat(), ecke, sat, frost)
         return true
     }
 
@@ -183,10 +191,14 @@ private val leer: Shader by lazy {
 }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun linsenEffekt(pinsel: LiGlas.Pinsel, context: android.content.Context, w: Int, h: Int, ecke: Float, sat: Float): RenderEffect {
+private fun linsenEffekt(pinsel: LiGlas.Pinsel, context: android.content.Context, w: Int, h: Int, ecke: Float, sat: Float, frostPx: Float = 0f): RenderEffect {
     // die LiGlas-Linse wie in LiLaunch, ohne Rand-Frost und Farbsaum (bewegtes Bild, eine Abtastung je Punkt)
     val shader = pinsel.linse(context, leer, RectF(0f, 0f, w.toFloat(), h.toFloat()), ecke, einfach = true)
-    val linse = RenderEffect.createRuntimeShaderEffect(shader as android.graphics.RuntimeShader, "inhalt")
+    val nurLinse = RenderEffect.createRuntimeShaderEffect(shader as android.graphics.RuntimeShader, "inhalt")
+    // Frost zuerst, dann bricht die Linse das schon weiche Bild (Kette: außen Linse, innen Unschärfe)
+    val linse = if (frostPx > 0f) RenderEffect.createChainEffect(
+        nurLinse, RenderEffect.createBlurEffect(frostPx, frostPx, Shader.TileMode.CLAMP),
+    ) else nurLinse
     // Messschalter LiGlas.debugSaettigung (wie --ef glassat in LiLaunch), Kandidat Kyant ×1,5 [LiGlas.SAETTIGUNG_KYANT];
     // < 0 = ohne. Je Bildpunkt, daher gleich, ob vor oder nach der Linse.
     if (sat < 0f || sat == 1f) return linse
