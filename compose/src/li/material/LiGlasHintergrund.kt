@@ -97,7 +97,7 @@ fun Modifier.liGlasQuelle(quelle: LiGlasQuelle): Modifier = this
  * Lichtkante und Rand – diese drei in einer eigenen, zwischengespeicherten Ebene, damit sie nicht mit jedem Bild
  * der Quelle neu gerechnet werden. [brechen] = false für Glas auf deckendem Grund (nur Tönung, Kante, Rand).
  * Unter Android 13, ohne Unschärfe ([LiMaterialRegel]) oder mit [LiGlas.moeglich] = false: nur die Tönung.
- * [frost] (dp, 0 = ohne): leichte Unschärfe vor der Linse, damit sich das Glas über unruhigem Grund (Karte, Text)
+ * [frost] (dp, 0 = ohne): leichte Unschärfe in der Linse (Ring aus 8 Abtastungen), damit sich das Glas über unruhigem Grund (Karte, Text)
  * abhebt – LiMap c40e0725, Olaf 26.10.: „ganz leichten frost … damit sie sich vom hintergrund abheben“.
  */
 fun Modifier.liGlasFlaeche(
@@ -193,12 +193,9 @@ private val leer: Shader by lazy {
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
 private fun linsenEffekt(pinsel: LiGlas.Pinsel, context: android.content.Context, w: Int, h: Int, ecke: Float, sat: Float, frostPx: Float = 0f): RenderEffect {
     // die LiGlas-Linse wie in LiLaunch, ohne Rand-Frost und Farbsaum (bewegtes Bild, eine Abtastung je Punkt)
-    val shader = pinsel.linse(context, leer, RectF(0f, 0f, w.toFloat(), h.toFloat()), ecke, einfach = true)
-    val nurLinse = RenderEffect.createRuntimeShaderEffect(shader as android.graphics.RuntimeShader, "inhalt")
-    // Frost zuerst, dann bricht die Linse das schon weiche Bild (Kette: außen Linse, innen Unschärfe)
-    val linse = if (frostPx > 0f) RenderEffect.createChainEffect(
-        nurLinse, RenderEffect.createBlurEffect(frostPx, frostPx, Shader.TileMode.CLAMP),
-    ) else nurLinse
+    // Frost in der Linse selbst (ein Durchgang); als eigene Unschärfe-Ebene davor zu teuer (LiMap 0.1.6)
+    val shader = pinsel.linse(context, leer, RectF(0f, 0f, w.toFloat(), h.toFloat()), ecke, einfach = true, grundFrostPx = frostPx)
+    val linse = RenderEffect.createRuntimeShaderEffect(shader as android.graphics.RuntimeShader, "inhalt")
     // Messschalter LiGlas.debugSaettigung (wie --ef glassat in LiLaunch), Kandidat Kyant ×1,5 [LiGlas.SAETTIGUNG_KYANT];
     // < 0 = ohne. Je Bildpunkt, daher gleich, ob vor oder nach der Linse.
     if (sat < 0f || sat == 1f) return linse
