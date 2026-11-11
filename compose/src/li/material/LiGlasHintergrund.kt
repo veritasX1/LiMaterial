@@ -69,6 +69,15 @@ class LiGlasQuelle internal constructor(internal val ebene: GraphicsLayer) {
     internal var groesse = IntSize.Zero
     /** Zählt jede neue Aufnahme der Quelle; Glasflächen lesen ihn und zeichnen mit. */
     internal var takt by mutableIntStateOf(0)
+
+    /** Wie oft die Quelle neu aufgenommen wurde – ändert sich nur, wenn sich hinter dem Glas etwas ändert (zum Drosseln von Messungen). */
+    val aufnahmen: Int get() = takt
+    /** Lage der Quelle im Fenster (px). */
+    val lageImFenster: Offset get() = lage
+
+    /** Das zuletzt aufgenommene Bild hinter dem Glas – für Messungen wie die Helligkeit unter einer Leiste (LiDio e10b7a49:
+     *  Schrift auf dem Glas soll über jedem Grund 4,5:1 behalten). Nicht je Bild aufrufen: liest die Ebene von der GPU zurück. */
+    suspend fun bild(): androidx.compose.ui.graphics.ImageBitmap = ebene.toImageBitmap()
 }
 
 @Composable
