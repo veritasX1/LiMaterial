@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
@@ -98,7 +99,10 @@ fun Modifier.liGlasQuelle(quelle: LiGlasQuelle): Modifier = this
         quelle.groesse = IntSize(size.width.toInt(), size.height.toInt())
         quelle.ebene.record(quelle.groesse) { this@drawWithContent.drawContent() }
         drawLayer(quelle.ebene)
-        quelle.takt++
+        // Michelle 12.11. (LiDio „Modern“: ~120 Bilder/s in völliger Ruhe): „takt++“ las den Zähler im Zeichnen und schrieb ihn
+        // gleich wieder – Compose machte damit genau dieses Zeichnen ungültig, Bild für Bild ohne Ende. Gelesen wird jetzt ohne
+        // Beobachtung; die Glasflächen, die ihn lesen, zeichnen weiter mit, die Quelle selbst nur, wenn sich ihr Inhalt ändert.
+        Snapshot.withoutReadObservation { quelle.takt = quelle.takt + 1 }
     }
 
 /**
