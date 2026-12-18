@@ -35,3 +35,21 @@ Seit 20.10.2026 abends aus Apples Sketch-Vorlage „iOS 18 – Design Templates�
 ## Fremde Werte und Lizenzen
 
 Werte, Formeln und Messdaten aus Liquidum (MIT, © 2026 Mohammed AL-Samarraie) und liquid-glass-studio (MIT, © 2024 Charles Yin). Wortlaut und Zuordnung in `NOTICE`. Apps, die LiMaterial einbinden, nennen beide in ihren Lizenzangaben.
+
+## Updates per Mitteilung (`li.aktualisierung`, LiChat 9f07ed48)
+
+`kern/src/li/aktualisierung/LiUpdate.kt`: Updates aus dem eigenen Download-Ordner auf lisoftware.de mit einem Tipp, wie Signals APK. Er nutzt nur das Android-SDK und `org.json` und funktioniert daher in jeder Li-App.
+
+- Server: `version.json` neben der APK. Sie wird erzeugt mit `~/Team/Claude/werkzeuge/version-json <apk> [Neuerung …]`.
+- Prüfungen vor der Installation:
+  - SHA-256 aus `version.json`
+  - eigener Paketname
+  - neuere `versionCode`
+  - gleiches Signaturzertifikat wie die installierte App
+- Installation über `PackageInstaller`, ab Android 12 ohne Rückfrage (`USER_ACTION_NOT_REQUIRED`), sobald die App selbst die Installationsquelle ist.
+- Einbauen:
+  - Berechtigungen `REQUEST_INSTALL_PACKAGES` und `POST_NOTIFICATIONS`
+  - Empfänger `li.aktualisierung.LiUpdateEmpfaenger` (exported=false)
+  - Ein Hintergrunddienst ruft `LiUpdate.imHintergrund(...)` auf. Die Funktion prüft höchstens alle 12 h, lädt im WLAN vor und meldet „Update verfügbar“ einmal je Version.
+  - Die Activity ruft bei `LiUpdate.AKTION` `installierenAusMitteilung` auf.
+  - Die Adresse kommt nur in den Release-Build (`buildConfigField`). Eine F-Droid-Fassung lässt sie leer.
