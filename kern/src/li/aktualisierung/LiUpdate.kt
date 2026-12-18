@@ -42,7 +42,8 @@ import java.security.MessageDigest
  * An app needs: `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, the receiver
  * `<receiver android:name="li.aktualisierung.LiUpdateEmpfaenger" android:exported="false" />`, and an activity that
  * calls [installierenAusMitteilung] when it gets an intent with [AKTION] (the tap must open the app: Android does not
- * let a notification start the installer's question from the background).
+ * let a notification start the installer's question from the background), and again in onResume when [wartet];
+ * its MY_PACKAGE_REPLACED receiver calls [nachAktualisierung].
  */
 object LiUpdate {
     const val AKTION = "li.aktualisierung.INSTALLIEREN"
@@ -122,6 +123,46 @@ object LiUpdate {
         return roh.orEmpty().map { sig -> MessageDigest.getInstance("SHA-256").digest(sig.toByteArray()).joinToString("") { "%02x".format(it) } }.toSet()
     }
 
+    /** May the app install at all („Unbekannte Apps installieren“ for it)? Android 8+ asks once per app. */
+    fun darfInstallieren(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+
+    /**
+     * The system page where the user allows it (Michelle 18.12.: after „Dieser Quelle vertrauen“ the session did not go
+     * on by itself). The app opens it first, remembers that an update waits and calls [installierenAusMitteilung] again
+     * in onResume once [darfInstallieren] – see [wartet].
+     */
+    fun erlaubnisOeffnen(context: Context) {
+        prefs(context).edit().putBoolean("wartet", true).apply()
+        context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            android.net.Uri.parse("package:" + context.packageName)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    /** An update waited for the permission and it is given now: true once (then forgotten). */
+    fun wartet(context: Context): Boolean {
+        val p = prefs(context)
+        if (!p.getBoolean("wartet", false) || !darfInstallieren(context)) return false
+        p.edit().putBoolean("wartet", false).apply()
+        return true
+    }
+
+    /**
+     * After the app was replaced (MY_PACKAGE_REPLACED, e.g. from a boot receiver): when this was our own update,
+     * „<App> wurde aktualisiert“ – a tap opens it again (Michelle 18.12.: one landed on the home screen).
+     */
+    fun nachAktualisierung(context: Context, appName: String, symbol: Int, oeffnen: Intent) {
+        val p = prefs(context)
+        val ziel = p.getLong("installiert_ziel", 0)
+        if (ziel == 0L || installiert(context) < ziel) return
+        p.edit().remove("installiert_ziel").apply()
+        kanal(context)
+        val version = paket(context).versionName ?: ""
+        val tippen = PendingIntent.getActivity(context, MITTEILUNG, Intent(oeffnen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val mitteilung = Notification.Builder(context, KANAL).setSmallIcon(symbol).setContentTitle("$appName wurde aktualisiert")
+            .setContentText("Version $version – tippen zum Öffnen.").setContentIntent(tippen).setAutoCancel(true).build()
+        runCatching { context.getSystemService(NotificationManager::class.java)?.notify(MITTEILUNG, mitteilung) }
+    }
+
     /** Hands [apk] to Android's installer; the result comes to [LiUpdateEmpfaenger]. Call from the visible app. */
     fun installieren(context: Context, apk: File) {
         val installer = context.packageManager.packageInstaller
@@ -143,7 +184,10 @@ object LiUpdate {
     fun installierenAusMitteilung(context: Context, quelle: String, fortschritt: (Float) -> Unit = {}): Boolean {
         context.getSystemService(NotificationManager::class.java)?.cancel(MITTEILUNG)
         val stand = pruefen(context, quelle) ?: return false
-        installieren(context, laden(context, quelle, stand, fortschritt))
+        val apk = laden(context, quelle, stand, fortschritt)
+        if (!darfInstallieren(context)) { erlaubnisOeffnen(context); return true }
+        prefs(context).edit().putLong("installiert_ziel", stand.code).apply()
+        installieren(context, apk)
         return true
     }
 
