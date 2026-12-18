@@ -39,7 +39,8 @@ import java.security.MessageDigest
  * Installed through [PackageInstaller]; from Android 12 without a further question once the app itself is the
  * installer of record (the very first update after an install from the browser still asks Android's question once).
  *
- * An app needs: `REQUEST_INSTALL_PACKAGES`, `POST_NOTIFICATIONS`, the receiver
+ * An app needs: `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (else Android 12+ asks every time),
+ * `POST_NOTIFICATIONS`, the receiver
  * `<receiver android:name="li.aktualisierung.LiUpdateEmpfaenger" android:exported="false" />`, and an activity that
  * calls [installierenAusMitteilung] when it gets an intent with [AKTION] (the tap must open the app: Android does not
  * let a notification start the installer's question from the background), and again in onResume when [wartet];

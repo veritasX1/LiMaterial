@@ -48,7 +48,7 @@ Werte, Formeln und Messdaten aus Liquidum (MIT, © 2026 Mohammed AL-Samarraie) u
   - gleiches Signaturzertifikat wie die installierte App
 - Installation über `PackageInstaller`, ab Android 12 ohne Rückfrage (`USER_ACTION_NOT_REQUIRED`), sobald die App selbst die Installationsquelle ist.
 - Einbauen:
-  - Berechtigungen `REQUEST_INSTALL_PACKAGES` und `POST_NOTIFICATIONS`
+  - Berechtigungen `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (ohne sie fragt Android 12+ jedes Mal nach) und `POST_NOTIFICATIONS`
   - Empfänger `li.aktualisierung.LiUpdateEmpfaenger` (exported=false)
   - Ein Hintergrunddienst ruft `LiUpdate.imHintergrund(...)` auf. Die Funktion prüft höchstens alle 12 h, lädt im WLAN vor und meldet „Update verfügbar“ einmal je Version.
   - Die Activity ruft bei `LiUpdate.AKTION` `installierenAusMitteilung` auf.
