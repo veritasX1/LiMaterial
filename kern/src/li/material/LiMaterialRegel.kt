@@ -32,7 +32,7 @@ import java.util.function.Consumer
  * Die eine Stelle, die entscheidet, ob Unschärfe gezeichnet wird (LI-GESTALTUNG: schaltet das
  * System sie ab – Energiesparen, Bedienungshilfe –, dann abgedunkelte, durchscheinende Fläche).
  *
- * Zwei Arten (LiDio, Erikas moto g84 11.11.2026: Firmware -16-9 meldet
+ * Zwei Arten (LiDio, moto g84 11.11.2026: Firmware -16-9 meldet
  * `ro.surface_flinger.supports_background_blur` leer, `isCrossWindowBlurEnabled` = false – und das
  * ganze Glas in der App war aus, sogar der Kreis um die Symbole):
  * - [unschaerfeMoeglich]: Glas, das die App selbst zeichnet (RenderEffect/RuntimeShader auf

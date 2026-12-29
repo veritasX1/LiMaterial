@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -92,6 +93,18 @@ fun <T : Any> LiErscheinen(wert: T?, art: LiAuftrittArt = LiAuftrittArt.BLATT, i
             zuletzt = null
         }
     }
+    // Was zu ist, geht: auch wenn die Bewegung einmal nicht zu Ende kommt (LiChat 1.0.61, 28.12.: in einer Sitzung blieb
+    // jedes Blatt liegen und nahm alle Berührungen an). Hängt nicht am Bildtakt, darum über den Handler.
+    DisposableEffect(a, wert != null) {
+        val weg = Runnable {
+            android.util.Log.w("LiErscheinen", "nicht hinausgegangen: ${a.art} vorn=${a.vorn.value} tempo=${a.vorn.velocity} weg=${a.weg} laeuft=${a.vorn.isRunning}")
+            auftritt = null
+            zuletzt = null
+        }
+        val takt = android.os.Handler(android.os.Looper.getMainLooper())
+        if (wert == null) takt.postDelayed(weg, HINAUS_HOECHSTENS_MS)
+        onDispose { takt.removeCallbacks(weg) }
+    }
     CompositionLocalProvider(LocalLiAuftritt provides a) {
         Box(Modifier.fillMaxSize()) {
             inhalt(gezeigt)
@@ -101,6 +114,9 @@ fun <T : Any> LiErscheinen(wert: T?, art: LiAuftrittArt = LiAuftrittArt.BLATT, i
         }
     }
 }
+
+/** Länger dauert kein Hinausgehen; danach ist es ohne Bewegung weg. */
+private const val HINAUS_HOECHSTENS_MS = 1500L
 
 /** Dasselbe für ein Element, das nur an oder aus ist. */
 @Composable

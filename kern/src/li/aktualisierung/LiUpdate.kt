@@ -18,13 +18,19 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
+import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.Build
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Updates with one tap on a notification, like Signal's own APK (LiChat 9f07ed48, Olaf 18.12.2026) – one building
@@ -39,21 +45,55 @@ import java.security.MessageDigest
  * Installed through [PackageInstaller]; from Android 12 without a further question once the app itself is the
  * installer of record (the very first update after an install from the browser still asks Android's question once).
  *
+ * One tap is all there is to it (LiChat 04a000e4: „so einfach wie möglich“): over Wi-Fi a new version is fetched
+ * beforehand and the notification says „<App> 1.0.x ist bereit“; otherwise it is fetched after the tap. A connection that breaks is
+ * picked up where it was. It goes on while the app is left, and never installs while the app is [belegt].
+ *
  * An app needs: `REQUEST_INSTALL_PACKAGES`, `UPDATE_PACKAGES_WITHOUT_USER_ACTION` (else Android 12+ asks every time),
  * `POST_NOTIFICATIONS`, the receiver
- * `<receiver android:name="li.aktualisierung.LiUpdateEmpfaenger" android:exported="false" />`, and an activity that
- * calls [installierenAusMitteilung] when it gets an intent with [AKTION] (the tap must open the app: Android does not
- * let a notification start the installer's question from the background), and again in onResume when [wartet];
- * its MY_PACKAGE_REPLACED receiver calls [nachAktualisierung].
+ * `<receiver android:name="li.aktualisierung.LiUpdateEmpfaenger" android:exported="false" />`, [einrichten] once per process, and an
+ * activity that calls [los] when it gets an intent with [AKTION] (the tap must open the app: Android does not let a notification start
+ * the installer's question from the background), and again in onResume when [wartet]; it shows [zustand]. Its background service calls
+ * [imHintergrund] now and then, its MY_PACKAGE_REPLACED receiver [nachAktualisierung].
  */
 object LiUpdate {
     const val AKTION = "li.aktualisierung.INSTALLIEREN"
+    /** Also the notifications' group: thrown together with others of the app, a tap would only open the app (LiChat 04a000e4). */
     private const val KANAL = "li-aktualisierung"
     private const val MITTEILUNG = 7301
-    private const val ABSTAND_MS = 12L * 3600 * 1000
+    private const val MITTEILUNG_LAEDT = 7302
+    private const val KANAL_LAEDT = "li-aktualisierung-laedt"
+    private const val ABSTAND_MS = 6L * 3600 * 1000
     private const val VERSIONSDATEI = "version.json"
+    internal const val NICHT_INSTALLIERT = "Das Update konnte nicht installiert werden. Bitte versuche es noch einmal."
+    private const val NICHT_GELADEN = "Das Update konnte nicht geladen werden. Bitte versuche es noch einmal."
 
     class Stand(val version: String, val code: Long, val datei: String, val sha256: String, val groesse: Long, val neu: List<String>)
+
+    enum class Phase { RUHE, LAEDT, KEIN_NETZ, SERVER_WEG, APP_BELEGT, INSTALLIERT }
+
+    /** What the screen shows. [stand]: the newer version, if one is known; [bereit]: it is fetched already. */
+    data class Zustand(val stand: Stand? = null, val bereit: Boolean = false, val phase: Phase = Phase.RUHE, val geladen: Long = 0, val gesamt: Long = 0, val fehler: String? = null)
+
+    @Volatile var zustand = Zustand()
+        private set
+    /** Told on any thread, whenever [zustand] has changed. */
+    @Volatile var beobachter: (Zustand) -> Unit = {}
+    private fun setze(wie: (Zustand) -> Zustand) { synchronized(sperre) { zustand = wie(zustand) }; beobachter(zustand); laedtMitteilung() }
+
+    private class App(val context: Context, val quelle: String, val name: String, val symbol: Int, val oeffnen: Intent, val sichtbar: () -> Boolean,
+                      val belegt: () -> Boolean, val vorher: () -> Unit)
+    @Volatile private var app: App? = null
+
+    /** Once per process. [oeffnen]: the app's activity; [sichtbar]: it is on the screen; [belegt]: a call, a recording, something being
+     *  sent – then nothing is installed; [vorher]: right before installing, to keep the place one was at. */
+    fun einrichten(context: Context, quelle: String, name: String, symbol: Int, oeffnen: Intent, sichtbar: () -> Boolean, belegt: () -> Boolean, vorher: () -> Unit = {}) {
+        app = App(context.applicationContext, quelle, name, symbol, oeffnen, sichtbar, belegt, vorher)
+    }
+
+    /** How long to wait after each break before the next try; a byte more, or the network coming back, begins anew. [laden]: over after
+     *  the last – but only with a network, without one it just waits (in a train or a cellar). */
+    var pausen = longArrayOf(1_000, 2_000, 4_000, 8_000, 15_000, 30_000, 30_000, 60_000, 60_000, 60_000, 120_000, 120_000)
 
     private fun prefs(context: Context) = context.getSharedPreferences("li-aktualisierung", Context.MODE_PRIVATE)
     private fun ordner(context: Context) = File(context.cacheDir, "aktualisierung").apply { mkdirs() }
@@ -73,30 +113,146 @@ object LiUpdate {
         return stand.takeIf { it.code > installiert(context) }
     }
 
-    /** The APK of [stand], fetched once into the app's cache and checked (SHA-256, package, version, certificate). */
-    fun laden(context: Context, quelle: String, stand: Stand, fortschritt: (Float) -> Unit = {}): File {
+    /** Why it did not work, in words for the person – never a path or a technical message. */
+    class Fehler(text: String, grund: Throwable? = null) : Exception(text, grund)
+
+    /** A download under way: whoever asks for the same meanwhile waits for it and sees how far it is. */
+    private class Lauf(val sha256: String) {
+        val fertig = CountDownLatch(1)
+        val hoerer = CopyOnWriteArrayList<(Weit) -> Unit>()
+        @Volatile var ergebnis: Result<File>? = null
+    }
+    /** [wartet]: it does not go on at the moment, and will by itself; [server]: that is the server's fault, not the network's. */
+    class Weit(val geladen: Long, val gesamt: Long, val wartet: Boolean, val server: Boolean = false)
+    /** The server is there and says no. */
+    private class Antwort(code: Int) : IOException("Server antwortet $code")
+    private class NurWlan : IOException("kein WLAN mehr")
+
+    /** The network in use, if it really leads to the internet. */
+    private fun netz(context: Context): Network? {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
+        return cm.activeNetwork?.takeIf { fuehrtHinaus(cm.getNetworkCapabilities(it)) }
+    }
+    private fun fuehrtHinaus(was: NetworkCapabilities?) = was != null && was.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) && was.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+
+    /** Waits between two tries, and no longer than until the network is back. */
+    private class Geduld(val context: Context, val hoechstens: Int) {
+        private var versuch = 0          // for the length of the pause
+        private var mitNetz = 0          // for giving up
+        fun vonVorn() { versuch = 0; mitNetz = 0 }
+
+        /** false: enough. [sagen]: whether it is the server's fault. */
+        fun warte(warum: Exception, sagen: (Boolean) -> Unit): Boolean {
+            val jetzt = netz(context)
+            // fetched beforehand (little patience) nobody waits for it: the next look goes on
+            if (jetzt != null || hoechstens < pausen.size) { if (mitNetz >= minOf(hoechstens, pausen.size)) return false; mitNetz++ }
+            sagen(warum is Antwort || jetzt != null && warum is java.net.ConnectException)
+            if (schlafe(context, pausen[minOf(versuch++, pausen.size - 1)], jetzt)) vonVorn()
+            return true
+        }
+    }
+
+    /** true: a network came meanwhile, or another one than [vorher]. */
+    private fun schlafe(context: Context, ms: Long, vorher: Network?): Boolean {
+        val da = CountDownLatch(1)
+        val cm = context.getSystemService(ConnectivityManager::class.java)
+        val ruf = object : ConnectivityManager.NetworkCallback() {
+            @Volatile private var bisher = vorher
+            override fun onLost(network: Network) { bisher = null }
+            override fun onCapabilitiesChanged(network: Network, was: NetworkCapabilities) {
+                if (!fuehrtHinaus(was)) bisher = null else if (network != bisher) da.countDown()
+            }
+        }
+        val hoert = runCatching { cm!!.registerDefaultNetworkCallback(ruf) }.isSuccess
+        try { return da.await(ms, TimeUnit.MILLISECONDS) } finally { if (hoert) runCatching { cm!!.unregisterNetworkCallback(ruf) } }
+    }
+
+    private val sperre = Any()
+    private var lauf: Lauf? = null
+
+    /**
+     * The APK of [stand], fetched once into the app's cache and checked (SHA-256, package, version, certificate).
+     * Only one download at a time (LiChat 6a849621: a second tap broke the first one); after a break it goes on where it
+     * was, also in a later call. [geduld]: how many of [pausen] it waits. [nurWlan]: never over a metered network, also not when the
+     * Wi-Fi goes away in the middle. Off the main thread; throws [Fehler].
+     */
+    fun laden(context: Context, quelle: String, stand: Stand, geduld: Int = Int.MAX_VALUE, nurWlan: Boolean = false, fortschritt: (Weit) -> Unit = {}): File {
+        while (true) {
+            var meiner = false
+            val jetzt = synchronized(sperre) { lauf ?: Lauf(stand.sha256).also { lauf = it; meiner = true } }
+            jetzt.hoerer.add(fortschritt)
+            if (meiner) {
+                jetzt.ergebnis = runCatching { holeUndPruefe(context, quelle, stand, geduld, nurWlan) { wie -> jetzt.hoerer.forEach { it(wie) } } }
+                synchronized(sperre) { lauf = null }
+                jetzt.fertig.countDown()
+            } else jetzt.fertig.await()
+            // else an older version was under way, or somebody with less patience
+            if (jetzt.sha256 == stand.sha256 && (meiner || jetzt.ergebnis!!.isSuccess)) return jetzt.ergebnis!!.getOrThrow()
+        }
+    }
+
+    private fun geladen(context: Context, stand: Stand) = File(ordner(context), stand.datei).takeIf { it.exists() && runCatching { pruefeDatei(context, it, stand) }.isSuccess }
+
+    private fun holeUndPruefe(context: Context, quelle: String, stand: Stand, geduld: Int, nurWlan: Boolean, fortschritt: (Weit) -> Unit): File {
+        geladen(context, stand)?.let { return it }
         val ziel = File(ordner(context), stand.datei)
-        if (ziel.exists() && runCatching { pruefeDatei(context, ziel, stand) }.isSuccess) return ziel
-        ordner(context).listFiles()?.forEach { it.delete() }      // older downloads go
-        val teil = File(ordner(context), stand.datei + ".teil")
-        val verbindung = (URL(URL(quelle), stand.datei).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 15_000; readTimeout = 30_000; setRequestProperty("User-Agent", "LiUpdate")
+        val teil = File(ordner(context), stand.sha256 + ".teil")
+        ordner(context).listFiles()?.forEach { if (it != teil) it.delete() }      // older downloads go
+        var vonVorn = teil.length() == 0L
+        while (true) {
+            holeGanz(context, URL(URL(quelle), stand.datei), teil, stand.groesse, geduld, nurWlan, fortschritt)
+            ziel.delete()
+            if (!teil.renameTo(ziel)) throw Fehler(NICHT_GELADEN)
+            val warum = runCatching { pruefeDatei(context, ziel, stand) }.exceptionOrNull() ?: return ziel
+            ziel.delete()
+            // put together out of two pieces: once more in one
+            if (vonVorn) throw Fehler("Das Update ist beschädigt angekommen. Es wurde nichts verändert.", warum)
+            vonVorn = true
+        }
+    }
+
+    private fun holeGanz(context: Context, url: URL, teil: File, groesse: Long, geduld: Int, nurWlan: Boolean, fortschritt: (Weit) -> Unit) {
+        val warten = Geduld(context, geduld)
+        while (true) {
+            val vorher = teil.length()
+            try { if (nurWlan && !unbegrenztesNetz(context)) throw NurWlan(); hole(url, teil, groesse, fortschritt); return } catch (e: IOException) {
+                val da = teil.length()
+                if (groesse > 0 && teil.parentFile!!.usableSpace < groesse - da + 1_000_000) throw Fehler("Für das Update ist nicht genug Speicher frei.", e)
+                if (da > vorher) warten.vonVorn()
+                if (e is NurWlan || !warten.warte(e) { fortschritt(Weit(da, groesse, true, it)) }) throw Fehler(NICHT_GELADEN, e)
+            }
+        }
+    }
+
+    private fun hole(url: URL, teil: File, groesse: Long, fortschritt: (Weit) -> Unit) {
+        var da = teil.length()
+        if (groesse in 1 until da) { teil.delete(); da = 0 }
+        if (groesse > 0 && da == groesse) return
+        val verbindung = (url.openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000; readTimeout = 20_000; setRequestProperty("User-Agent", "LiUpdate")
+            setRequestProperty("Accept-Encoding", "identity")
+            if (da > 0) setRequestProperty("Range", "bytes=$da-")
         }
         try {
-            if (verbindung.responseCode != 200) error("Server antwortet ${verbindung.responseCode}")
-            val gesamt = verbindung.contentLengthLong.takeIf { it > 0 } ?: stand.groesse
-            verbindung.inputStream.use { ein -> teil.outputStream().use { aus ->
-                val puffer = ByteArray(64 * 1024); var gelesen = 0L
+            val antwort = verbindung.responseCode
+            val weiter = antwort == 206 && verbindung.getHeaderField("Content-Range")?.startsWith("bytes $da-") == true
+            if (antwort != 200 && !weiter) {
+                if (antwort == 416 || antwort == 206) teil.delete()          // what is there does not fit; a 503 says nothing about it
+                throw Antwort(antwort)
+            }
+            if (!weiter) da = 0
+            val gesamt = groesse.takeIf { it > 0 } ?: verbindung.contentLengthLong.let { if (it > 0) it + da else 0 }
+            verbindung.inputStream.use { ein -> java.io.FileOutputStream(teil, weiter).use { aus ->
+                val puffer = ByteArray(64 * 1024)
                 while (true) {
                     val n = ein.read(puffer); if (n < 0) break
-                    aus.write(puffer, 0, n); gelesen += n
-                    if (gesamt > 0) fortschritt((gelesen.toFloat() / gesamt).coerceAtMost(1f))
+                    aus.write(puffer, 0, n); da += n
+                    if (gesamt in 1 until da) { teil.delete(); throw IOException("mehr als $gesamt Byte") }
+                    fortschritt(Weit(da, gesamt, false))
                 }
             } }
+            if (gesamt > 0 && da != gesamt) throw IOException("$da von $gesamt Byte")
         } finally { verbindung.disconnect() }
-        teil.renameTo(ziel)
-        try { pruefeDatei(context, ziel, stand) } catch (e: Exception) { ziel.delete(); throw e }
-        return ziel
     }
 
     private fun pruefeDatei(context: Context, apk: File, stand: Stand) {
@@ -155,12 +311,13 @@ object LiUpdate {
         val ziel = p.getLong("installiert_ziel", 0)
         if (ziel == 0L || installiert(context) < ziel) return
         p.edit().remove("installiert_ziel").apply()
+        ordner(context).deleteRecursively()
         kanal(context)
         val version = paket(context).versionName ?: ""
         val tippen = PendingIntent.getActivity(context, MITTEILUNG, Intent(oeffnen).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val mitteilung = Notification.Builder(context, KANAL).setSmallIcon(symbol).setContentTitle("$appName wurde aktualisiert")
-            .setContentText("Version $version – tippen zum Öffnen.").setContentIntent(tippen).setAutoCancel(true).build()
+        val mitteilung = Notification.Builder(context, KANAL).setGroup(KANAL).setSmallIcon(symbol).setContentTitle("$appName wurde aktualisiert")
+            .setContentText("Version $version. Tippen zum Öffnen.").setContentIntent(tippen).setAutoCancel(true).build()
         runCatching { context.getSystemService(NotificationManager::class.java)?.notify(MITTEILUNG, mitteilung) }
     }
 
@@ -181,36 +338,117 @@ object LiUpdate {
         }
     }
 
-    /** The tap on „Update verfügbar“ (or „Jetzt aktualisieren“): newest version, fetched if need be, installed. Off the main thread. */
-    fun installierenAusMitteilung(context: Context, quelle: String, fortschritt: (Float) -> Unit = {}): Boolean {
-        context.getSystemService(NotificationManager::class.java)?.cancel(MITTEILUNG)
-        val stand = pruefen(context, quelle) ?: return false
-        val apk = laden(context, quelle, stand, fortschritt)
-        if (!darfInstallieren(context)) { erlaubnisOeffnen(context); return true }
-        prefs(context).edit().putLong("installiert_ziel", stand.code).apply()
-        installieren(context, apk)
-        return true
+    /** Looks on the server and says in [zustand] what there is. Off the main thread; throws [Fehler]. null: nothing newer. */
+    fun suchen(): Stand? {
+        val a = app ?: return null
+        val stand = try { pruefen(a.context, a.quelle) } catch (e: Exception) { throw Fehler("Der Server für Updates ist nicht erreichbar.", e) }
+        val da = stand?.let { geladen(a.context, it) } != null
+        setze { if (it.phase == Phase.RUHE) it.copy(stand = stand, bereit = da, fehler = null) else it }
+        return stand
+    }
+
+    private val laeuft = AtomicBoolean()
+    /** When this process looked last; -1: not yet. */
+    private var gesucht = -1L
+    /** The network when [imHintergrund] looked last. */
+    @Volatile private var netzDabei: Network? = null
+
+    /** The one tap: fetched if need be, checked, installed – all by itself, seen in [zustand]. Another tap meanwhile does nothing. */
+    fun los() {
+        val a = app ?: return
+        if (!laeuft.compareAndSet(false, true)) return
+        val nm = a.context.getSystemService(NotificationManager::class.java)
+        nm?.cancel(MITTEILUNG)
+        setze { it.copy(phase = Phase.LAEDT, fehler = null, geladen = 0, gesamt = it.stand?.groesse ?: 0) }
+        Thread({
+            try {
+                val warten = Geduld(a.context, Int.MAX_VALUE)
+                var stand: Stand?
+                while (true) try { stand = pruefen(a.context, a.quelle); break } catch (e: Exception) {
+                    // the version known from before will do
+                    stand = zustand.stand?.takeIf { geladen(a.context, it) != null }
+                    if (stand != null) break
+                    if (!warten.warte(e) { server -> setze { it.copy(phase = if (server) Phase.SERVER_WEG else Phase.KEIN_NETZ) } }) throw Fehler(NICHT_GELADEN, e)
+                }
+                if (stand == null) { setze { Zustand() }; return@Thread }
+                setze { it.copy(stand = stand, phase = Phase.LAEDT, gesamt = stand.groesse) }
+                var zuletzt = -1L
+                val apk = laden(a.context, a.quelle, stand) { weit ->
+                    val prozent = if (weit.gesamt > 0) weit.geladen * 200 / weit.gesamt else weit.geladen / 100_000
+                    if (weit.wartet || prozent != zuletzt || zustand.phase != Phase.LAEDT) {
+                        zuletzt = prozent
+                        setze { it.copy(phase = if (!weit.wartet) Phase.LAEDT else if (weit.server) Phase.SERVER_WEG else Phase.KEIN_NETZ, geladen = weit.geladen, gesamt = weit.gesamt) }
+                    }
+                }
+                setze { it.copy(bereit = true) }
+                if (!darfInstallieren(a.context)) {
+                    setze { it.copy(phase = Phase.RUHE) }
+                    if (a.sichtbar()) erlaubnisOeffnen(a.context) else melden(stand, true)
+                    return@Thread
+                }
+                while (a.belegt()) { if (zustand.phase != Phase.APP_BELEGT) setze { it.copy(phase = Phase.APP_BELEGT) }; Thread.sleep(500) }
+                setze { it.copy(phase = Phase.INSTALLIERT) }
+                runCatching { a.vorher() }
+                prefs(a.context).edit().putLong("installiert_ziel", stand.code).commit()          // the process may end any moment
+                try { installieren(a.context, apk) } catch (e: Exception) { throw Fehler(NICHT_INSTALLIERT, e) }
+            } catch (e: Exception) {
+                android.util.Log.w("LiUpdate", "Gescheitert: ${e.cause ?: e}")
+                gescheitert(if (e is Fehler) e.message!! else NICHT_INSTALLIERT)
+            } finally { laeuft.set(false) }
+        }, "LiUpdate").start()
+    }
+
+    fun fehlerGesehen() = setze { it.copy(fehler = null) }
+
+    internal fun gescheitert(text: String) {
+        val a = app ?: return
+        setze { it.copy(phase = Phase.RUHE, fehler = text) }
+        if (!a.sichtbar()) mitteilung(a, "Update nicht installiert", text + " Tippen für einen neuen Versuch.")
+    }
+
+    /** The installer's answers that are not a failure: its question is open, or it was called off. */
+    internal fun wiederRuhe() = setze { it.copy(phase = Phase.RUHE) }
+
+    /** The installer has a question. On the screen at once, else behind a notification: Android starts no activity from the background. */
+    internal fun frage(context: Context, frage: Intent) {
+        wiederRuhe()
+        val a = app
+        if (a == null || a.sichtbar()) { runCatching { context.startActivity(frage.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }; return }
+        zustand.stand?.let { melden(it, true) }
     }
 
     /**
-     * From the app's background (a service, every hour is fine): at most every 12 h a look at version.json; something
-     * newer → fetched at once over Wi-Fi (so the tap installs at once), then „Update verfügbar“ – once per version.
-     * [oeffnen] is the app's own activity; it gets [AKTION] on the tap. [symbol] is the app's notification icon.
+     * From the app's background (a service, every hour is fine, with [warten] in between): when it starts and every 6 h a look at version.json; something newer →
+     * fetched at once over Wi-Fi, so the tap installs at once. Says so once per version; quietly again when it is ready after all, and
+     * after a restart of the phone, which takes notifications away.
      */
-    fun imHintergrund(context: Context, quelle: String, appName: String, symbol: Int, oeffnen: Intent) {
-        val p = prefs(context)
-        val jetzt = System.currentTimeMillis()
-        if (jetzt - p.getLong("zuletzt", 0) < ABSTAND_MS) return
-        p.edit().putLong("zuletzt", jetzt).apply()
-        val stand = runCatching { pruefen(context, quelle) }.getOrNull() ?: return
-        if (p.getLong("gemeldet", 0) >= stand.code) return
-        if (unbegrenztesNetz(context)) runCatching { laden(context, quelle, stand) }
-        melden(context, stand, appName, symbol, oeffnen)
-        p.edit().putLong("gemeldet", stand.code).apply()
+    fun imHintergrund() {
+        val a = app ?: return
+        if (laeuft.get()) return
+        netzDabei = netz(a.context)
+        val p = prefs(a.context)
+        val jetzt = android.os.SystemClock.elapsedRealtime()
+        val neuGestartet = gesucht < 0
+        if (neuGestartet || jetzt - gesucht >= ABSTAND_MS) {
+            runCatching { suchen() }.onFailure { android.util.Log.w("LiUpdate", "Suche: ${it.cause}"); return }
+            gesucht = jetzt
+        }
+        val stand = zustand.stand ?: return
+        val bereit = zustand.bereit || unbegrenztesNetz(a.context) && runCatching { laden(a.context, a.quelle, stand, 2, nurWlan = true) }.isSuccess
+        if (bereit && !zustand.bereit) setze { it.copy(bereit = true) }
+        if (laeuft.get()) return
+        if (bereit && (p.getLong("gemeldet_bereit", 0) < stand.code || neuGestartet)) {
+            melden(stand, true, still = p.getLong("gemeldet", 0) >= stand.code)
+            p.edit().putLong("gemeldet", stand.code).putLong("gemeldet_bereit", stand.code).apply()
+        } else if (!bereit && p.getLong("gemeldet", 0) < stand.code && !unbegrenztesNetz(a.context)) {
+            melden(stand, false)
+            p.edit().putLong("gemeldet", stand.code).apply()
+        }
     }
 
-    /** „Jetzt suchen“ in the settings: forgets the 12-hour pause. */
-    fun sofortPruefen(context: Context) = prefs(context).edit().putLong("zuletzt", 0).putLong("gemeldet", 0).apply()
+    /** Between two [imHintergrund]: [ms], or until there is a network again or another one – what failed without it goes on at once
+     *  (looked only an hour later). */
+    fun warten(ms: Long) { app?.let { schlafe(it.context, ms, netzDabei) } ?: Thread.sleep(ms) }
 
     private fun unbegrenztesNetz(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -218,34 +456,61 @@ object LiUpdate {
     }
 
     private fun kanal(context: Context) {
-        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
-            NotificationChannel(KANAL, "Updates", NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(false) })
+        val nm = context.getSystemService(NotificationManager::class.java) ?: return
+        nm.createNotificationChannel(NotificationChannel(KANAL, "Updates", NotificationManager.IMPORTANCE_DEFAULT).apply { setShowBadge(false) })
+        nm.createNotificationChannel(NotificationChannel(KANAL_LAEDT, "Update wird geladen", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
     }
 
-    fun melden(context: Context, stand: Stand, appName: String, symbol: Int, oeffnen: Intent) {
-        kanal(context)
-        val tippen = PendingIntent.getActivity(context, MITTEILUNG, Intent(oeffnen).setAction(AKTION)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val text = "$appName ${stand.version} ist da – tippen zum Installieren."
-        val lang = (listOf(text) + stand.neu.map { "• $it" }).joinToString("\n")
-        val mitteilung = Notification.Builder(context, KANAL).setSmallIcon(symbol).setContentTitle("Update verfügbar")
-            .setContentText(text).setStyle(Notification.BigTextStyle().bigText(lang)).setContentIntent(tippen).setAutoCancel(true).build()
-        runCatching { context.getSystemService(NotificationManager::class.java)?.notify(MITTEILUNG, mitteilung) }
+    private fun tippen(a: App, los: Boolean) = PendingIntent.getActivity(a.context, if (los) MITTEILUNG else MITTEILUNG_LAEDT, Intent(a.oeffnen).apply { if (los) action = AKTION }
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun mitteilung(a: App, titel: String, text: String, lang: String = text, still: Boolean = false) {
+        kanal(a.context)
+        val m = Notification.Builder(a.context, if (still) KANAL_LAEDT else KANAL).setGroup(KANAL).setSmallIcon(a.symbol).setContentTitle(titel).setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(lang)).setContentIntent(tippen(a, true)).setAutoCancel(true).build()
+        runCatching { a.context.getSystemService(NotificationManager::class.java)?.notify(MITTEILUNG, m) }
     }
 
-    internal fun fehler(context: Context, text: String) {
-        kanal(context)
-        val symbol = context.applicationInfo.icon
-        val mitteilung = Notification.Builder(context, KANAL).setSmallIcon(symbol).setContentTitle("Update nicht installiert")
-            .setContentText(text).setAutoCancel(true).build()
-        runCatching { context.getSystemService(NotificationManager::class.java)?.notify(MITTEILUNG, mitteilung) }
+    /** „LiChat 1.0.x ist bereit“ – a tap installs it; not [bereit]: a tap fetches it first, and it says how much that is. */
+    fun melden(stand: Stand, bereit: Boolean, still: Boolean = false) {
+        val a = app ?: return
+        val text = if (bereit) "Tippen zum Installieren." else "Tippen zum Laden und Installieren${if (stand.groesse > 0) " (${mb(stand.groesse)})" else ""}."
+        mitteilung(a, "${a.name} ${stand.version} ist ${if (bereit) "bereit" else "da"}", text, (listOf(text) + stand.neu.map { "• $it" }).joinToString("\n"), still)
+    }
+
+    fun mb(byte: Long) = "${(byte + 500_000) / 1_000_000} MB"
+
+    private var gezeigt = -1
+    /** While it loads and the app is not on the screen. */
+    private fun laedtMitteilung() {
+        val a = app ?: return
+        val z = zustand
+        val nm = a.context.getSystemService(NotificationManager::class.java) ?: return
+        val zeigen = z.phase != Phase.RUHE && z.phase != Phase.INSTALLIERT && !a.sichtbar()
+        val prozent = if (!zeigen) -1 else z.phase.ordinal * 1000 + if (z.gesamt > 0) (z.geladen * 50 / z.gesamt).toInt() * 2 else 0
+        synchronized(sperre) { if (prozent == gezeigt) return; gezeigt = prozent }
+        if (!zeigen) { nm.cancel(MITTEILUNG_LAEDT); return }
+        kanal(a.context)
+        val m = Notification.Builder(a.context, KANAL_LAEDT).setGroup(KANAL).setSmallIcon(a.symbol).setContentTitle(worte(z)).setProgress(100, prozent % 1000, z.gesamt <= 0)
+            .setOnlyAlertOnce(true).setOngoing(true).setContentIntent(tippen(a, false)).build()
+        runCatching { nm.notify(MITTEILUNG_LAEDT, m) }
+    }
+
+    /** What is going on, the same words everywhere. */
+    fun worte(z: Zustand) = when (z.phase) {
+        Phase.RUHE -> ""
+        Phase.LAEDT -> if (z.gesamt > 0 && z.geladen > 0) "Update wird geladen, ${z.geladen / 1_000_000} von ${mb(z.gesamt)}" else "Update wird geladen …"
+        Phase.KEIN_NETZ -> "Wartet auf das Netz. Es geht von selbst weiter."
+        Phase.SERVER_WEG -> "Der Server ist gerade nicht erreichbar. Es geht von selbst weiter."
+        Phase.APP_BELEGT -> "Wird installiert, sobald du hier fertig bist."
+        Phase.INSTALLIERT -> "Wird installiert …"
     }
 
     private fun holen(url: URL, hoechstens: Int): ByteArray {
         val v = (url.openConnection() as HttpURLConnection).apply { connectTimeout = 15_000; readTimeout = 15_000; useCaches = false
             setRequestProperty("User-Agent", "LiUpdate") }
         try {
-            if (v.responseCode != 200) error("Server antwortet ${v.responseCode}")
+            if (v.responseCode != 200) throw Antwort(v.responseCode)
             return v.inputStream.use { it.readBytes() }.also { require(it.size <= hoechstens) { "Antwort zu groß" } }
         } finally { v.disconnect() }
     }
@@ -261,11 +526,15 @@ class LiUpdateEmpfaenger : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val frage = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                             else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                frage?.let { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+                frage?.let { LiUpdate.frage(context, it) }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit      // the app is replaced and starts again on the next tap
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Unit   // „Abbrechen“ in Android's question
-            else -> LiUpdate.fehler(context, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "Unbekannter Fehler")
+            PackageInstaller.STATUS_FAILURE_ABORTED -> LiUpdate.wiederRuhe()   // „Abbrechen“ in Android's question
+            PackageInstaller.STATUS_FAILURE_STORAGE -> LiUpdate.gescheitert("Für das Update ist nicht genug Speicher frei.")
+            else -> {
+                android.util.Log.w("LiUpdate", "Installation: ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)}")
+                LiUpdate.gescheitert(LiUpdate.NICHT_INSTALLIERT)
+            }
         }
     }
 }
