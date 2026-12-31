@@ -334,12 +334,17 @@ float sdRoundedRect(float2 coord, float2 halfSize, float radius) {
 }
 
 float2 gradSdRoundedRect(float2 coord, float2 halfSize, float radius) {
+    // LiMaterial (9313c896): nie null und nie normalize(0) – auf der Mittelachse einer Kapsel kam sonst NaN heraus,
+    // zu sehen als feiner Strich zwischen den Mittelpunkten der beiden Rundungen
+    float2 seite = float2(coord.x >= 0.0 ? 1.0 : -1.0, coord.y >= 0.0 ? 1.0 : -1.0);
     float2 cornerCoord = abs(coord) - (halfSize - float2(radius));
-    if (cornerCoord.x >= 0.0 || cornerCoord.y >= 0.0) {
-        return sign(coord) * normalize(max(cornerCoord, 0.0));
+    float2 aussen = max(cornerCoord, 0.0);
+    float weite = length(aussen);
+    if (weite > 0.0001) {
+        return seite * aussen / weite;
     } else {
         float gradX = step(cornerCoord.y, cornerCoord.x);
-        return sign(coord) * float2(gradX, 1.0 - gradX);
+        return seite * float2(gradX, 1.0 - gradX);
     }
 }"""
 
@@ -371,7 +376,7 @@ half4 main(float2 coord) {
 
     float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * centeredCoord / max(length(centeredCoord), 0.0001));
 
     float2 refractedCoord = coord + d * grad;
     return content.eval(refractedCoord);
@@ -406,7 +411,7 @@ half4 main(float2 coord) {
 
     float d = circleMap(1.0 - -sd / refractionHeight) * refractionAmount;
     float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
-    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * normalize(centeredCoord));
+    float2 grad = normalize(gradSdRoundedRect(centeredCoord, halfSize, gradRadius) + depthEffect * centeredCoord / max(length(centeredCoord), 0.0001));
 
     float2 refractedCoord = coord + d * grad;
     return content.eval(refractedCoord);

@@ -29,6 +29,7 @@ import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -65,10 +66,42 @@ object LiUpdate {
     private const val KANAL_LAEDT = "li-aktualisierung-laedt"
     private const val ABSTAND_MS = 6L * 3600 * 1000
     private const val VERSIONSDATEI = "version.json"
+    private const val VORSCHAUDATEI = "vorschau.json"
+    const val STABIL = "stabil"
+    const val VORSCHAU = "vorschau"
+    /** In the manifest of an app that has previews: <meta-data android:name="li.reife" android:value="stabil|vorschau"/>. Without it: stable. */
+    private const val REIFE = "li.reife"
     internal const val NICHT_INSTALLIERT = "Das Update konnte nicht installiert werden. Bitte versuche es noch einmal."
     private const val NICHT_GELADEN = "Das Update konnte nicht geladen werden. Bitte versuche es noch einmal."
 
-    class Stand(val version: String, val code: Long, val datei: String, val sha256: String, val groesse: Long, val neu: List<String>)
+    class Stand(val version: String, val code: Long, val datei: String, val sha256: String, val groesse: Long, val neu: List<String>, val reife: String = STABIL)
+
+    /** The parts of „1.0.75“, also of „1.0.75-test“. */
+    private fun teile(version: String) = Regex("^\\d+(\\.\\d+)*").find(version)?.value.orEmpty().split('.').map { it.toIntOrNull() ?: 0 }
+    /** Below 0: [a] is the older one. What is missing counts as 0. */
+    fun vergleiche(a: String, b: String): Int {
+        val x = teile(a); val y = teile(b)
+        for (i in 0 until maxOf(x.size, y.size)) x.getOrElse(i) { 0 }.compareTo(y.getOrElse(i) { 0 }).let { if (it != 0) return it }
+        return 0
+    }
+    /** What kind of update it is (LiChat 486923f5): „gross“, „funktion“, „korrektur“, or „gleich“. */
+    fun art(von: String, auf: String): String {
+        val x = teile(von); val y = teile(auf)
+        return if (x.getOrElse(0) { 0 } != y.getOrElse(0) { 0 }) "gross" else if (x.getOrElse(1) { 0 } != y.getOrElse(1) { 0 }) "funktion" else if (vergleiche(von, auf) != 0) "korrektur" else "gleich"
+    }
+    /** The same for the person: „Funktionsupdate · Vorschau“, „Fertige Version“. */
+    fun artWorte(von: String, stand: Stand): String {
+        val vorschau = stand.reife == VORSCHAU
+        return when (art(von, stand.version)) {
+            "gross" -> "Großes Update"; "funktion" -> "Funktionsupdate"; "korrektur" -> "Korrekturupdate"
+            else -> return if (vorschau) "Neue Vorschau" else "Fertige Version"
+        } + if (vorschau) " · Vorschau" else ""
+    }
+    /** Which of the two is offered to who has [version] with [code]. Never a lower version: a correction for everybody may be built after a preview
+     *  of the next one. [vorschau] is only given when previews are wanted. */
+    fun auswahl(version: String, code: Long, stabil: Stand?, vorschau: Stand?): Stand? =
+        listOfNotNull(stabil?.takeIf { it.reife == STABIL }, vorschau?.takeIf { it.reife == VORSCHAU })
+            .filter { it.code > code && vergleiche(it.version, version) >= 0 }.maxWithOrNull { a, b -> vergleiche(a.version, b.version).let { if (it != 0) it else a.code.compareTo(b.code) } }
 
     enum class Phase { RUHE, LAEDT, KEIN_NETZ, SERVER_WEG, APP_BELEGT, INSTALLIERT }
 
@@ -82,13 +115,15 @@ object LiUpdate {
     private fun setze(wie: (Zustand) -> Zustand) { synchronized(sperre) { zustand = wie(zustand) }; beobachter(zustand); laedtMitteilung() }
 
     private class App(val context: Context, val quelle: String, val name: String, val symbol: Int, val oeffnen: Intent, val sichtbar: () -> Boolean,
-                      val belegt: () -> Boolean, val vorher: () -> Unit)
+                      val belegt: () -> Boolean, val vorher: () -> Unit, val vorschau: () -> Boolean)
     @Volatile private var app: App? = null
 
     /** Once per process. [oeffnen]: the app's activity; [sichtbar]: it is on the screen; [belegt]: a call, a recording, something being
-     *  sent – then nothing is installed; [vorher]: right before installing, to keep the place one was at. */
-    fun einrichten(context: Context, quelle: String, name: String, symbol: Int, oeffnen: Intent, sichtbar: () -> Boolean, belegt: () -> Boolean, vorher: () -> Unit = {}) {
-        app = App(context.applicationContext, quelle, name, symbol, oeffnen, sichtbar, belegt, vorher)
+     *  sent – then nothing is installed; [vorher]: right before installing, to keep the place one was at;
+     *  [vorschau]: previews are wanted (their own file, vorschau.json). */
+    fun einrichten(context: Context, quelle: String, name: String, symbol: Int, oeffnen: Intent, sichtbar: () -> Boolean, belegt: () -> Boolean, vorher: () -> Unit = {}, vorschau: () -> Boolean = { false }) {
+        app = App(context.applicationContext, quelle, name, symbol, oeffnen, sichtbar, belegt, vorher, vorschau)
+        nachgesehen = false; gewecktVon = null; wecker.drainPermits()
     }
 
     /** How long to wait after each break before the next try; a byte more, or the network coming back, begins anew. [laden]: over after
@@ -104,13 +139,20 @@ object LiUpdate {
     private fun paket(context: Context): PackageInfo = context.packageManager.getPackageInfo(context.packageName,
         if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
 
-    /** The newest version on the server, or null when it is not newer than the installed one. Network: call off the main thread. */
-    fun pruefen(context: Context, quelle: String): Stand? {
-        val json = JSONObject(String(holen(URL(URL(quelle), VERSIONSDATEI), 64 * 1024)))
+    /** The newest version on the server that fits, or null when there is none. Network: call off the main thread. [vorschau]: previews too – when that
+     *  file is missing or broken, there is just none. */
+    fun pruefen(context: Context, quelle: String, vorschau: Boolean = false): Stand? {
+        val fuerAlle = lies(quelle, VERSIONSDATEI)
+        val frueher = if (vorschau) runCatching { lies(quelle, VORSCHAUDATEI) }.getOrNull()?.takeIf { it.datei.endsWith("-vorschau.apk") } else null
+        return auswahl(paket(context).versionName.orEmpty(), installiert(context), fuerAlle, frueher)
+    }
+
+    private fun lies(quelle: String, datei: String): Stand {
+        val json = JSONObject(String(holen(URL(URL(quelle), datei), 64 * 1024)))
         val stand = Stand(json.getString("version"), json.getLong("code"), json.getString("datei"), json.getString("sha256").lowercase(),
-            json.optLong("groesse"), json.optJSONArray("neu")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList())
+            json.optLong("groesse"), json.optJSONArray("neu")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(), if (json.has("reife")) json.getString("reife") else STABIL)
         require(Regex("[A-Za-z0-9._-]+\\.apk").matches(stand.datei)) { "Ungültiger Dateiname" }
-        return stand.takeIf { it.code > installiert(context) }
+        return stand
     }
 
     /** Why it did not work, in words for the person – never a path or a technical message. */
@@ -127,6 +169,9 @@ object LiUpdate {
     /** The server is there and says no. */
     private class Antwort(code: Int) : IOException("Server antwortet $code")
     private class NurWlan : IOException("kein WLAN mehr")
+    /** The switch for previews was turned off while one was being fetched. */
+    private class Abgeschaltet : RuntimeException("Vorschau ausgeschaltet")
+    private fun nochGewollt(a: App, stand: Stand) { if (stand.reife == VORSCHAU && !a.vorschau()) throw Abgeschaltet() }
 
     /** The network in use, if it really leads to the internet. */
     private fun netz(context: Context): Network? {
@@ -153,18 +198,17 @@ object LiUpdate {
     }
 
     /** true: a network came meanwhile, or another one than [vorher]. */
-    private fun schlafe(context: Context, ms: Long, vorher: Network?): Boolean {
-        val da = CountDownLatch(1)
+    private fun schlafe(context: Context, ms: Long, vorher: Network?, da: Semaphore = Semaphore(0), kommt: (Network) -> Unit = {}): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java)
         val ruf = object : ConnectivityManager.NetworkCallback() {
             @Volatile private var bisher = vorher
             override fun onLost(network: Network) { bisher = null }
             override fun onCapabilitiesChanged(network: Network, was: NetworkCapabilities) {
-                if (!fuehrtHinaus(was)) bisher = null else if (network != bisher) da.countDown()
+                if (!fuehrtHinaus(was)) bisher = null else if (network != bisher) { bisher = network; kommt(network); da.release() }
             }
         }
         val hoert = runCatching { cm!!.registerDefaultNetworkCallback(ruf) }.isSuccess
-        try { return da.await(ms, TimeUnit.MILLISECONDS) } finally { if (hoert) runCatching { cm!!.unregisterNetworkCallback(ruf) } }
+        try { return da.tryAcquire(ms, TimeUnit.MILLISECONDS) } finally { if (hoert) runCatching { cm!!.unregisterNetworkCallback(ruf) } }
     }
 
     private val sperre = Any()
@@ -264,9 +308,11 @@ object LiUpdate {
         val pm = context.packageManager
         @Suppress("DEPRECATION")
         val archiv = pm.getPackageArchiveInfo(apk.path,
-            if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
+            PackageManager.GET_META_DATA or if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES)
             ?: error("Keine gültige App")
         check(archiv.packageName == context.packageName) { "Falsche App" }
+        // version.json is not signed, the APK is: what it says about itself counts
+        check((archiv.applicationInfo?.metaData?.getString(REIFE) ?: STABIL) == stand.reife) { "Anderer Reifegrad" }
         val code = if (Build.VERSION.SDK_INT >= 28) archiv.longVersionCode else @Suppress("DEPRECATION") archiv.versionCode.toLong()
         check(code > installiert(context)) { "Nicht neuer als die installierte Fassung" }
         val neu = zertifikate(archiv); val alt = zertifikate(paket(context))
@@ -341,7 +387,8 @@ object LiUpdate {
     /** Looks on the server and says in [zustand] what there is. Off the main thread; throws [Fehler]. null: nothing newer. */
     fun suchen(): Stand? {
         val a = app ?: return null
-        val stand = try { pruefen(a.context, a.quelle) } catch (e: Exception) { throw Fehler("Der Server für Updates ist nicht erreichbar.", e) }
+        val stand = try { pruefen(a.context, a.quelle, a.vorschau()) } catch (e: Exception) { throw Fehler("Der Server für Updates ist nicht erreichbar.", e) }
+        if (stand?.reife == VORSCHAU && !a.vorschau()) return null          // switched off while it was asking
         val da = stand?.let { geladen(a.context, it) } != null
         setze { if (it.phase == Phase.RUHE) it.copy(stand = stand, bereit = da, fehler = null) else it }
         return stand
@@ -350,8 +397,12 @@ object LiUpdate {
     private val laeuft = AtomicBoolean()
     /** When this process looked last; -1: not yet. */
     private var gesucht = -1L
+    @Volatile private var neuSuchen = false
     /** The network when [imHintergrund] looked last. */
     @Volatile private var netzDabei: Network? = null
+    @Volatile private var nachgesehen = false          // [netzDabei] is from the look right before this wait
+    @Volatile private var gewecktVon: Network? = null
+    private val wecker = Semaphore(0)
 
     /** The one tap: fetched if need be, checked, installed – all by itself, seen in [zustand]. Another tap meanwhile does nothing. */
     fun los() {
@@ -361,25 +412,29 @@ object LiUpdate {
         nm?.cancel(MITTEILUNG)
         setze { it.copy(phase = Phase.LAEDT, fehler = null, geladen = 0, gesamt = it.stand?.groesse ?: 0) }
         Thread({
+            var vorschau = false
             try {
                 val warten = Geduld(a.context, Int.MAX_VALUE)
                 var stand: Stand?
-                while (true) try { stand = pruefen(a.context, a.quelle); break } catch (e: Exception) {
+                while (true) try { stand = pruefen(a.context, a.quelle, a.vorschau()); break } catch (e: Exception) {
                     // the version known from before will do
                     stand = zustand.stand?.takeIf { geladen(a.context, it) != null }
                     if (stand != null) break
                     if (!warten.warte(e) { server -> setze { it.copy(phase = if (server) Phase.SERVER_WEG else Phase.KEIN_NETZ) } }) throw Fehler(NICHT_GELADEN, e)
                 }
                 if (stand == null) { setze { Zustand() }; return@Thread }
+                vorschau = stand.reife == VORSCHAU; nochGewollt(a, stand)
                 setze { it.copy(stand = stand, phase = Phase.LAEDT, gesamt = stand.groesse) }
                 var zuletzt = -1L
                 val apk = laden(a.context, a.quelle, stand) { weit ->
+                    nochGewollt(a, stand)
                     val prozent = if (weit.gesamt > 0) weit.geladen * 200 / weit.gesamt else weit.geladen / 100_000
                     if (weit.wartet || prozent != zuletzt || zustand.phase != Phase.LAEDT) {
                         zuletzt = prozent
                         setze { it.copy(phase = if (!weit.wartet) Phase.LAEDT else if (weit.server) Phase.SERVER_WEG else Phase.KEIN_NETZ, geladen = weit.geladen, gesamt = weit.gesamt) }
                     }
                 }
+                nochGewollt(a, stand)
                 setze { it.copy(bereit = true) }
                 if (!darfInstallieren(a.context)) {
                     setze { it.copy(phase = Phase.RUHE) }
@@ -387,15 +442,34 @@ object LiUpdate {
                     return@Thread
                 }
                 while (a.belegt()) { if (zustand.phase != Phase.APP_BELEGT) setze { it.copy(phase = Phase.APP_BELEGT) }; Thread.sleep(500) }
+                nochGewollt(a, stand)
                 setze { it.copy(phase = Phase.INSTALLIERT) }
                 runCatching { a.vorher() }
                 prefs(a.context).edit().putLong("installiert_ziel", stand.code).commit()          // the process may end any moment
                 try { installieren(a.context, apk) } catch (e: Exception) { throw Fehler(NICHT_INSTALLIERT, e) }
             } catch (e: Exception) {
+                if (vorschau && !a.vorschau()) { vergissVorschau(a); return@Thread }          // called off, nothing failed
                 android.util.Log.w("LiUpdate", "Gescheitert: ${e.cause ?: e}")
                 gescheitert(if (e is Fehler) e.message!! else NICHT_INSTALLIERT)
             } finally { laeuft.set(false) }
         }, "LiUpdate").start()
+    }
+
+    /** The switch for previews was turned. Off: whatever was offered or fetched of one is gone at once. The next [imHintergrund] looks again, and so does
+     *  [suchen]; what is being fetched
+     *  is called off. Off the main thread. */
+    fun umgeschaltet() {
+        val a = app ?: return
+        neuSuchen = true
+        if (!a.vorschau()) vergissVorschau(a)
+    }
+
+    private fun vergissVorschau(a: App) {
+        val stand = zustand.stand?.takeIf { it.reife == VORSCHAU }
+        ordner(a.context).listFiles { f -> f.name.endsWith("-vorschau.apk") || f.name == "${stand?.sha256}.teil" }?.forEach { it.delete() }
+        if (stand == null) return
+        a.context.getSystemService(NotificationManager::class.java)?.cancel(MITTEILUNG)
+        setze { if (it.phase == Phase.INSTALLIERT) it else Zustand() }
     }
 
     fun fehlerGesehen() = setze { it.copy(fehler = null) }
@@ -425,30 +499,46 @@ object LiUpdate {
     fun imHintergrund() {
         val a = app ?: return
         if (laeuft.get()) return
-        netzDabei = netz(a.context)
+        netzDabei = netz(a.context); nachgesehen = true
         val p = prefs(a.context)
         val jetzt = android.os.SystemClock.elapsedRealtime()
         val neuGestartet = gesucht < 0
-        if (neuGestartet || jetzt - gesucht >= ABSTAND_MS) {
-            runCatching { suchen() }.onFailure { android.util.Log.w("LiUpdate", "Suche: ${it.cause}"); return }
+        if (neuGestartet || neuSuchen || jetzt - gesucht >= ABSTAND_MS) {
+            neuSuchen = false          // before: turned while it asks, it looks once more
+            runCatching { suchen() }.onFailure { neuSuchen = true; android.util.Log.w("LiUpdate", "Suche: ${it.cause}"); return }
             gesucht = jetzt
         }
         val stand = zustand.stand ?: return
-        val bereit = zustand.bereit || unbegrenztesNetz(a.context) && runCatching { laden(a.context, a.quelle, stand, 2, nurWlan = true) }.isSuccess
+        val bereit = zustand.bereit || unbegrenztesNetz(a.context) && runCatching { laden(a.context, a.quelle, stand, 2, nurWlan = true) { nochGewollt(a, stand) } }.isSuccess
         if (bereit && !zustand.bereit) setze { it.copy(bereit = true) }
         if (laeuft.get()) return
-        if (bereit && (p.getLong("gemeldet_bereit", 0) < stand.code || neuGestartet)) {
-            melden(stand, true, still = p.getLong("gemeldet", 0) >= stand.code)
-            p.edit().putLong("gemeldet", stand.code).putLong("gemeldet_bereit", stand.code).apply()
-        } else if (!bereit && p.getLong("gemeldet", 0) < stand.code && !unbegrenztesNetz(a.context)) {
+        if (stand.reife == VORSCHAU && !a.vorschau()) return vergissVorschau(a)
+        // said per kind: a stable version may have the lower number of a build
+        val gemeldet = if (stand.reife == VORSCHAU) "gemeldet_vorschau" else "gemeldet"; val gemeldetBereit = if (stand.reife == VORSCHAU) "gemeldet_vorschau_bereit" else "gemeldet_bereit"
+        if (bereit && (p.getLong(gemeldetBereit, 0) < stand.code || neuGestartet)) {
+            melden(stand, true, still = p.getLong(gemeldet, 0) >= stand.code)
+            p.edit().putLong(gemeldet, stand.code).putLong(gemeldetBereit, stand.code).apply()
+        } else if (!bereit && p.getLong(gemeldet, 0) < stand.code && !unbegrenztesNetz(a.context)) {
             melden(stand, false)
-            p.edit().putLong("gemeldet", stand.code).apply()
+            p.edit().putLong(gemeldet, stand.code).apply()
         }
     }
 
     /** Between two [imHintergrund]: [ms], or until there is a network again or another one – what failed without it goes on at once
-     *  (looked only an hour later). */
-    fun warten(ms: Long) { app?.let { schlafe(it.context, ms, netzDabei) } ?: Thread.sleep(ms) }
+     *  (looked only an hour later). Not [aufNetz]: updates are off, no network matters. Or until [weiter]. */
+    fun warten(ms: Long, aufNetz: Boolean = true) {
+        val a = app ?: return Thread.sleep(ms)
+        if (!aufNetz) { wecker.tryAcquire(ms, TimeUnit.MILLISECONDS); wecker.drainPermits(); return }
+        // The same network ends it only once, unless it was gone in between (LiChat 3b320b05). Nothing was looked for (an update is under way): the one
+        // there is now counts. And Android may say there is none, to an app that may not use it just now, and still tell the callback about it.
+        val vorher = (if (nachgesehen) netzDabei else netz(a.context)) ?: gewecktVon
+        nachgesehen = false
+        schlafe(a.context, ms, vorher, wecker) { gewecktVon = it }
+        wecker.drainPermits()
+    }
+
+    /** Ends [warten] now: the switch was turned on. */
+    fun weiter() = wecker.release()
 
     private fun unbegrenztesNetz(context: Context): Boolean {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return false
@@ -475,7 +565,7 @@ object LiUpdate {
     fun melden(stand: Stand, bereit: Boolean, still: Boolean = false) {
         val a = app ?: return
         val text = if (bereit) "Tippen zum Installieren." else "Tippen zum Laden und Installieren${if (stand.groesse > 0) " (${mb(stand.groesse)})" else ""}."
-        mitteilung(a, "${a.name} ${stand.version} ist ${if (bereit) "bereit" else "da"}", text, (listOf(text) + stand.neu.map { "• $it" }).joinToString("\n"), still)
+        mitteilung(a, "${a.name} ${stand.version}${if (stand.reife == VORSCHAU) " Vorschau" else ""} ist ${if (bereit) "bereit" else "da"}", text, (listOf(text) + stand.neu.map { "• $it" }).joinToString("\n"), still)
     }
 
     fun mb(byte: Long) = "${(byte + 500_000) / 1_000_000} MB"

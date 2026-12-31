@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
@@ -70,6 +71,8 @@ class LiGlasQuelle internal constructor(internal val ebene: GraphicsLayer) {
     internal var groesse = IntSize.Zero
     /** Zählt jede neue Aufnahme der Quelle; Glasflächen lesen ihn und zeichnen mit. */
     internal var takt by mutableIntStateOf(0)
+    /** Messschalter (LiMap c14ca253): aus = die Quelle zeichnet ohne Aufnahme, Glasflächen zeigen nur Tönung, Kante und Rand. */
+    var an by mutableStateOf(true)
 
     /** Wie oft die Quelle neu aufgenommen wurde – ändert sich nur, wenn sich hinter dem Glas etwas ändert (zum Drosseln von Messungen). */
     val aufnahmen: Int get() = takt
@@ -96,6 +99,7 @@ fun Modifier.liGlasQuelle(quelle: LiGlasQuelle): Modifier = this
     .onGloballyPositioned { quelle.lage = it.positionInWindow() }
     .graphicsLayer()
     .drawWithContent {
+        if (!quelle.an) return@drawWithContent drawContent()
         quelle.groesse = IntSize(size.width.toInt(), size.height.toInt())
         quelle.ebene.record(quelle.groesse) { this@drawWithContent.drawContent() }
         drawLayer(quelle.ebene)
@@ -147,7 +151,7 @@ fun Modifier.liGlasFlaeche(
             if (w <= 0 || h <= 0) return@drawWithContent drawContent()
             val outline = form.createOutline(size, layoutDirection, this)
             val ecke = (outline as? Outline.Rounded)?.roundRect?.topLeftCornerRadius?.x ?: (size.minDimension / 2)
-            if (glas && brechen && quelle != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (glas && brechen && quelle?.an == true && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 quelle.takt // mit jeder neuen Aufnahme der Quelle neu zeichnen
                 val dx = stand[0] - quelle.lage.x
                 val dy = stand[1] - quelle.lage.y
@@ -314,7 +318,7 @@ fun Modifier.liGlasKyant(
             val w = size.width
             val h = size.height
             if (w <= 0f || h <= 0f) return@drawWithContent drawContent()
-            if (glas && quelle != null) {
+            if (glas && quelle?.an == true) {
                 quelle.takt // mit jeder neuen Aufnahme der Quelle neu zeichnen
                 val e = ecke(this)
                 val p = kyant.polsterPx(werte).toInt()
